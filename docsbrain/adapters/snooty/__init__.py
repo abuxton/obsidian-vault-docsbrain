@@ -65,6 +65,9 @@ def vote_base(urls: list[str], slugs: set[str]) -> str | None:
     return votes.most_common(1)[0][0] if votes else None
 
 
+IMAGE_EXTS = ("png", "PNG", "jpg", "JPG", "jpeg", "gif", "svg", "bakedsvg", "webp", "ico", "mp4", "mov", "pdf")
+
+
 class SnootyAdapter(Adapter):
     name = "snooty"
 
@@ -73,6 +76,7 @@ class SnootyAdapter(Adapter):
         self.content = "content"
         self.toc_dir = f"{self.content}/table-of-contents"
         self._tree: list[str] | None = None
+        self._files: set[str] = set()  # every file under content/ in the upstream tree
         self.projects: dict[str, rst.Project] = {}  # source id -> project
         self.slugs: dict[str, dict[str, Path]] = {}  # source id -> slug -> file
         self.site_of: dict[str, str] = {}  # snooty name (contentSite) -> source id
@@ -85,6 +89,7 @@ class SnootyAdapter(Adapter):
     def _snooty_files(self) -> list[str]:
         if self._tree is None:
             files = self.up.list_files(self.content, recursive=True)
+            self._files = set(files)
             self._tree = [f for f in files if f.endswith("/snooty.toml") and f.count("/") in (2, 3)]
         return self._tree
 
@@ -135,7 +140,15 @@ class SnootyAdapter(Adapter):
             for target in self._symlink_dirs(rel):
                 if f"/{target}/" not in pats:
                     pats.append(f"/{target}/")
-        return pats
+        # images are linked by URL, never read, and are most of the download
+        return pats + [f"!*.{ext}" for ext in IMAGE_EXTS]
+
+    def in_upstream(self, f: Path) -> bool:
+        self._snooty_files()
+        try:
+            return f.relative_to(self.up.dir).as_posix() in self._files
+        except ValueError:
+            return False
 
     def _symlink_dirs(self, rel: str) -> list[str]:
         out = []
@@ -179,6 +192,7 @@ class SnootyAdapter(Adapter):
                 id=s.id, name=meta.get("name", s.extra["project"]), source_dir=s.root / "source",
                 constants=constants, substitutions=subs,
                 image_url=lambda f, up=self.up.dir: raw_base + quote(f.relative_to(up).as_posix()),
+                in_upstream=self.in_upstream,
                 sharedinclude=(lambda path, root=shared_root: self._shared_include(root, path)) if shared_root else None,
                 extra_roots=self._fetched_examples(s),
             )

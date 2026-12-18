@@ -13,6 +13,7 @@ written as placeholders and resolved by :func:`resolve_refs`.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -84,6 +85,8 @@ class Project:
     constants: dict[str, str] = field(default_factory=dict)
     substitutions: dict[str, str] = field(default_factory=dict)  # raw RST
     image_url: Callable[[Path], str] | None = None  # file on disk -> URL
+    # whether an upstream file exists even when it is not checked out (images are not downloaded)
+    in_upstream: Callable[[Path], bool] | None = None
     sharedinclude: Callable[[str], str | None] | None = None  # path -> RST text
     extra_roots: list[Path] = field(default_factory=list)  # folders laid out like source_dir (fetched examples)
 
@@ -1086,7 +1089,8 @@ def _image_url(path: str, ctx: Ctx) -> str:
     if re.match(r"^https?://", path):
         return path
     f = (ctx.project.source_dir / path.lstrip("/")) if path.startswith("/") else (ctx.file.parent / path)
-    if ctx.project.image_url and f.exists():
+    f = Path(os.path.normpath(f))
+    if ctx.project.image_url and (f.exists() or (ctx.project.in_upstream and ctx.project.in_upstream(f))):
         return ctx.project.image_url(f)
     ctx.warn(f"image not found: {path}")
     return ""
