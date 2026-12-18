@@ -1,0 +1,103 @@
+# How the organiser types, tags and colours notes. Read on every build.
+#
+# types:    the first rule whose regex matches a page's path below its product
+#           (e.g. /reference/operator/aggregation/match) gives the note its
+#           `type` property and `type/<id>` tag. The last rule is the default.
+# editions: extra `edition/<id>` tags, from a product list or a URL regex.
+# related:  products listed as "Related products" on a product hub.
+# colors:   family_step is how much lighter each further product in a group
+#           is drawn (0 = same colour, 1 = white); family_max caps it.
+
+types:
+  - id: release-notes
+    title: Release notes and changes
+    match: '/(release-notes|releases|changelog|whats-new|upgrade-notes|compatibility-changes|deprecat\w*)(/|$)|/(release-notes|changelog)'
+    color: '#94A3B8'
+  - id: api
+    title: API reference
+    match: '/(api|api-docs|admin-api|reference/api|openapi)(/|$)'
+    color: '#0EA5E9'
+  - id: cli
+    title: CLI and command reference
+    match: '/(command|commands|cli|reference/program|reference/mongo-shell)(/|$)|/(mongodump|mongorestore|mongoimport|mongoexport|bsondump|mongostat|mongotop|mongofiles)(/|$)'
+    color: '#22C55E'
+  - id: operators
+    title: Query, aggregation and command operators
+    match: '/reference/(operator|command|method|aggregation|sql-comparison|bson-types|mql)'
+    color: '#14B8A6'
+  - id: reference
+    title: Other reference
+    match: '/(reference|glossary|limits|settings|parameters|configuration-options|faq)(/|$)'
+    color: '#6366F1'
+  - id: install
+    title: Install, deploy and upgrade
+    match: '/(install\w*|installation|get-started|getting-started|quick-start|quickstart|deploy\w*|upgrade\w*|migrat\w*|tutorial/install\w*|administration/install\w*)(/|$)'
+    color: '#F97316'
+  - id: security
+    title: Security
+    match: '/(security|auth\w*|encryption|tls|ssl|ldap|kerberos|x509|oidc|csfle|queryable-encryption|in-use-encryption|access-control|audit\w*|network-security)(/|$)'
+    color: '#EF4444'
+  - id: data
+    title: CRUD, queries, indexes and data modelling
+    match: '/(crud|query\w*|aggregation|indexes|index|data-modeling|data-model\w*|schema\w*|transactions?|time-series|geospatial\w*|text-search|change-streams|read-write\w*|bulk-write|fundamentals)(/|$)'
+    color: '#3B82F6'
+  - id: operations
+    title: Operations, scaling and monitoring
+    match: '/(administration|replication|sharding|backup\w*|monitor\w*|performance|tuning|alerts?|logs?|metrics|clusters?|scale\w*|maintenance|disaster-recovery|ops|automation|deployments?)(/|$)'
+    color: '#F59E0B'
+  - id: ai
+    title: AI, search and vector search
+    match: '/(ai\w*|vector\w*|atlas-search|search|embeddings?|rag|agents?|llm\w*|models?)(/|$)'
+    color: '#A855F7'
+  - id: integrations
+    title: Integrations, frameworks and connectors
+    match: '/(integrations?|frameworks?|third-party|connectors?|odm|orm|plugins?|terraform|kubernetes|k8s|aws|azure|gcp)(/|$)'
+    color: '#10B981'
+  - id: tutorial
+    title: Tutorials and how-to guides
+    match: '/(tutorials?|how-to|usage-examples|code-examples|examples?|guides?|sample-\w+)(/|$)'
+    color: '#EAB308'
+  - id: concepts
+    title: Concepts and guides
+    match: ''
+    color: '#64748B'
+
+editions:
+  - id: atlas
+    title: Atlas (cloud)
+    description: Pages about MongoDB Atlas, the managed cloud service.
+    color: '#016BF8'
+    products: [atlas, atlas-cli, atlas-architecture, atlas-operator, atlas-government, charts, search, vector-search, agentengine]
+    match: '/atlas(/|$)'
+  - id: self-managed
+    title: Self-managed
+    description: Pages about running MongoDB yourself (Community or Enterprise Advanced).
+    color: '#00A35C'
+    products: [ops-manager, cloud-manager, kubernetes, self-managed-search]
+    match: '/(self-managed|administration|tutorial/install|on-prem)(/|$)'
+  - id: enterprise
+    title: Enterprise Advanced
+    description: Pages specific to MongoDB Enterprise Advanced.
+    color: '#DB3030'
+    products: [ops-manager, kubernetes, bi-connector]
+    match: 'enterprise'
+
+colors:
+  family_step: 0.1
+  family_max: 0.6
+
+related:
+  manual: [mongodb-shell, compass, database-tools, drivers, atlas, search, vector-search]
+  atlas: [manual, atlas-cli, atlas-architecture, atlas-operator, search, vector-search, charts]
+  search: [vector-search, atlas, manual, self-managed-search]
+  vector-search: [search, voyageai, atlas, manual]
+  voyageai: [vector-search, agentengine, mcp-server]
+  agentengine: [voyageai, mcp-server, atlas]
+  mcp-server: [agentengine, atlas, mongodb-shell]
+  drivers: [c-driver, cpp-driver, csharp, golang, java, java-rs, kotlin, kotlin-sync, node, php-library, pymongo-driver, ruby-driver, rust, scala-driver]
+  mongodb-shell: [manual, compass, database-tools]
+  ops-manager: [cloud-manager, kubernetes, manual]
+  cloud-manager: [ops-manager, manual]
+  kubernetes: [ops-manager, atlas-operator]
+  kafka-connector: [spark-connector, mongosync]
+  mongosync: [relational-migrator, manual]

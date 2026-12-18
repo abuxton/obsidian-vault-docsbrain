@@ -1,0 +1,159 @@
+# The MongoDB docs brain: where the docs come from and what goes in.
+# Read by docbrain on every build; edit and run `make sync` to change coverage.
+#
+# brain:    name (short id for state and CSS files), title and blurb on Home,
+#           and the taxonomy file the organiser reads.
+# upstream: the git repository, branch and docs site. `raw` serves images.
+# license:  attribution written into every generated vault (Home, LICENSE.md,
+#           a `license` property and a Source line on every note).
+# adapter:  how to read the source. `snooty` reads mongodb/docs.
+# groups:   sections on the Home note, in order, with a family colour. Each
+#           further product in a group is drawn a shade lighter.
+# products: one entry per upstream project folder (content/<project>). The key
+#           is the product slug and its folder in brain/. Options:
+#             title, description, group, color (own colour), enabled
+#             project:  upstream folder name when it differs from the slug
+#             version:  pin a version folder instead of the latest
+#             url_base: site path the pages live under, when the unified
+#                       table of contents cannot tell
+
+brain:
+  name: mongodb-brain
+  title: MongoDB docs brain
+  description: >-
+    Obsidian notes generated from the MongoDB documentation source, latest
+    released version of each product, organised by product, type and
+    navigation for people and agents.
+  taxonomy: taxonomy.yaml
+
+upstream:
+  repo: https://github.com/mongodb/docs.git
+  ref: main
+  site: https://www.mongodb.com
+  raw: https://raw.githubusercontent.com/mongodb/docs/{ref}/
+
+license:
+  name: CC BY-NC-SA 3.0 US
+  url: https://creativecommons.org/licenses/by-nc-sa/3.0/us/
+  holder: MongoDB, Inc.
+  notice: |
+    The notes in this vault are converted and reorganised from the MongoDB
+    documentation (https://github.com/mongodb/docs), © MongoDB, Inc., licensed
+    under the Creative Commons Attribution-NonCommercial-ShareAlike 3.0 United
+    States License. They were changed: reStructuredText was converted to
+    Markdown, links were rewritten, and hubs, tags and properties were added by
+    docbrain (https://github.com/abuxton/obsidian-vault-mongodb).
+
+    Use this vault for personal, non-commercial purposes. If you share it, share
+    it non-commercially under the same licence and keep this notice. Each note
+    links to its original page on mongodb.com.
+
+    MongoDB is a registered trademark of MongoDB, Inc. This vault is not
+    affiliated with or endorsed by MongoDB, Inc.
+
+adapter:
+  name: snooty
+  options:
+    trailing_slash: true
+    internal_prefixes: ["/docs/"]
+    # legacy URLs the docs still link to (exact paths; "/x/*" maps a prefix)
+    redirects:
+      /docs/drivers/cxx: /docs/languages/cpp/cpp-driver/current
+      /docs/drivers/c: /docs/languages/c/c-driver/current
+      /docs/drivers/pymongo: /docs/languages/python/pymongo-driver/current
+      /docs/drivers/scala: /docs/languages/scala/scala-driver/current
+      /docs/drivers/kotlin/sync: /docs/languages/kotlin/kotlin-sync-driver/current
+      /docs/drivers/java/reactive-streams: /docs/languages/java/reactive-streams-driver/current
+      /docs/drivers/php/laravel-mongodb: /docs/drivers/php/laravel-mongodb/current
+
+groups:
+  - id: start
+    title: Start here
+    color: '#00ED64'
+  - id: database
+    title: Database
+    color: '#00A35C'
+    description: The MongoDB server, query language, search and vector search.
+  - id: atlas
+    title: Atlas (cloud)
+    color: '#016BF8'
+    description: MongoDB's managed cloud service and its tools.
+  - id: ai
+    title: AI
+    color: '#B45AF2'
+  - id: drivers
+    title: Client libraries (drivers and frameworks)
+    color: '#FFC010'
+  - id: tools
+    title: Tools
+    color: '#00D2FF'
+  - id: connectors
+    title: Connectors and migration
+    color: '#FF6960'
+  - id: ops
+    title: Self-managed operations
+    color: '#DB3030'
+  - id: legacy
+    title: Legacy and internal
+    color: '#889397'
+
+products:
+  landing:      {title: MongoDB Documentation, group: start, description: Docs home and the get-started, deployment, development and management overviews.}
+  manual:       {title: Database Manual, group: database, description: 'The MongoDB server: CRUD, aggregation, indexes, data modelling, replication, sharding, security and reference.'}
+  search:       {title: MongoDB Search, group: database}
+  vector-search: {title: MongoDB Vector Search, group: database}
+  self-managed-search: {title: Self-Managed Search, group: database}
+  atlas:        {title: Atlas, group: atlas, description: The managed cloud database service.}
+  atlas-cli:    {title: Atlas CLI, group: atlas}
+  atlas-architecture: {title: Atlas Architecture Center, group: atlas}
+  atlas-operator: {title: Atlas Kubernetes Operator, group: atlas}
+  atlas-government: {title: Atlas for Government, group: atlas}
+  charts:       {title: Atlas Charts, group: atlas}
+  voyageai:     {title: Voyage AI, group: ai}
+  agentengine:  {title: Atlas Agent Engine, group: ai}
+  mcp-server:   {title: MongoDB MCP Server, group: ai}
+  drivers:      {title: Client Libraries, group: drivers, description: Overview and compatibility of every driver.}
+  c-driver:     {title: C Driver, group: drivers}
+  cpp-driver:   {title: C++ Driver, group: drivers}
+  csharp:       {title: .NET-C# Driver, group: drivers}
+  golang:       {title: Go Driver, group: drivers}
+  java:         {title: Java Sync Driver, group: drivers}
+  java-rs:      {title: Java Reactive Streams Driver, group: drivers}
+  kotlin:       {title: Kotlin Coroutine Driver, group: drivers}
+  kotlin-sync:  {title: Kotlin Sync Driver, group: drivers}
+  node:         {title: Node.js Driver, group: drivers}
+  php-library:  {title: PHP Library, group: drivers}
+  pymongo-driver: {title: PyMongo Driver, group: drivers}
+  pymongo-arrow-driver: {title: PyMongoArrow, group: drivers}
+  ruby-driver:  {title: Ruby Driver, group: drivers}
+  rust:         {title: Rust Driver, group: drivers}
+  scala-driver: {title: Scala Driver, group: drivers}
+  django-mongodb: {title: Django MongoDB Backend, group: drivers}
+  laravel-mongodb: {title: Laravel MongoDB, group: drivers}
+  entity-framework: {title: EF Core Provider, group: drivers}
+  hibernate:    {title: Hibernate ORM Extension, group: drivers}
+  mongoid:      {title: Mongoid, group: drivers}
+  mongodb-analyzer: {title: C# Analyzer, group: drivers}
+  mongodb-shell: {title: mongosh, group: tools, description: The MongoDB Shell.}
+  compass:      {title: Compass, group: tools}
+  database-tools: {title: Database Tools, group: tools}
+  mongodb-vscode: {title: VS Code Extension, group: tools}
+  mongodb-intellij: {title: IntelliJ Plugin, group: tools}
+  mongocli:     {title: MongoCLI, group: tools}
+  bi-connector: {title: BI Connector, group: tools}
+  sql-interface: {title: SQL Interface, group: tools}
+  kafka-connector: {title: Kafka Connector, group: connectors}
+  spark-connector: {title: Spark Connector, group: connectors}
+  mongosync:    {title: Mongosync, group: connectors}
+  relational-migrator: {title: Relational Migrator, group: connectors}
+  ops-manager:  {title: Ops Manager, group: ops}
+  cloud-manager: {title: Cloud Manager, group: ops}
+  kubernetes:   {title: MongoDB Controllers for Kubernetes, group: ops}
+  # off by default: deprecated, internal or empty
+  realm:        {title: Atlas Device SDKs (deprecated), group: legacy, enabled: false}
+  app-services: {title: Atlas App Services (deprecated), group: legacy, enabled: false}
+  meta:         {title: Docs style guide, group: legacy, enabled: false}
+  docs-platform: {title: Docs platform, group: legacy, enabled: false}
+  standby-clusters: {title: Standby Clusters, group: legacy, enabled: false}
+  '404':        {title: Not found page, group: legacy, enabled: false}
+  kubernetes-operator: {title: Enterprise Kubernetes Operator (legacy), group: legacy, enabled: false}
