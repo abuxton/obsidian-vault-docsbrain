@@ -68,3 +68,11 @@ def test_next_step_gives_make_commands_for_a_running_obsidian(monkeypatch):
     assert "--restart" not in text
     assert obsidian.next_step(True, True, True, True)[-1].strip() == "make open Y=1"
     assert "make sync" in "\n".join(obsidian.next_step(False, True, False, False))
+
+
+def test_next_step_names_the_vault_command(monkeypatch):
+    monkeypatch.setattr(obsidian, "platform_key", lambda: "darwin")
+    steps = obsidian.next_step(True, True, False, True, cmd="make open-atlas", sync="make sync VAULT=atlas")
+    assert "    make open-atlas Y=1 RESTART=1" in steps and steps[-1].strip() == "make open-atlas Y=1"
+    assert "make sync VAULT=atlas" in "\n".join(obsidian.next_step(False, True, False, False, "make open-atlas",
+                                                                   "make sync VAULT=atlas"))

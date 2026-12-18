@@ -165,37 +165,40 @@ def _wait_stopped(seconds: float) -> bool:
     return False
 
 
-MAKE_YES = "make open Y=1"
-MAKE_RESTART = "make open Y=1 RESTART=1"
-
-
-def next_step(built: bool, installed: bool, known: bool, running: bool) -> list[str]:
-    """The exact commands to type next, given the current state."""
+def next_step(built: bool, installed: bool, known: bool, running: bool,
+              cmd: str = "make open", sync: str = "make sync") -> list[str]:
+    """The exact commands to type next, given the current state. ``cmd`` is the make command
+    that opens this vault (for example ``make open-atlas`` when a brain has several)."""
+    yes, restart = f"{cmd} Y=1", f"{cmd} Y=1 RESTART=1"
     if not built:
-        return ["The brain is not built yet. Run:", "    make sync", "then run `make open` again."]
+        return ["The brain is not built yet. Run:", f"    {sync}", f"then run `{cmd}` again."]
     if not installed:
         hint = INSTALL_HINTS.get(platform_key(), "download it from https://obsidian.md/download")
-        return ["Obsidian is not installed. Install it:", f"    {hint}", "then run:", f"    {MAKE_YES}"]
+        return ["Obsidian is not installed. Install it:", f"    {hint}", "then run:", f"    {yes}"]
     if known or not running:
-        return ["To go ahead, run:", f"    {MAKE_YES}"]
+        return ["To go ahead, run:", f"    {yes}"]
     if platform_key() == "darwin":
         return ["Obsidian is running, and it only reads its vault list when it starts. Either run",
-                f"    {MAKE_RESTART}",
+                f"    {restart}",
                 "to let this command quit Obsidian for you (unsaved work in Obsidian is saved as usual), or",
-                "quit Obsidian yourself (Cmd+Q) and run:", f"    {MAKE_YES}"]
+                "quit Obsidian yourself (Cmd+Q) and run:", f"    {yes}"]
     return ["Obsidian is running, and it only reads its vault list when it starts.",
-            "Quit Obsidian, then run:", f"    {MAKE_YES}"]
+            "Quit Obsidian, then run:", f"    {yes}"]
 
 
-USAGE = """\
-Options (make passes options as VAR=1, not as -flags):
-  make open                     explain only, change nothing (this screen)
-  make open Y=1                 do it
-  make open Y=1 RESTART=1       do it, quitting a running Obsidian first (macOS)
-  uv run docsbrain open -y --restart   the same without make"""
+def usage(cmd: str = "make open", raw: str = "uv run docsbrain open") -> str:
+    w = len(cmd) + 22
+    return "\n".join([
+        "Options (make passes options as VAR=1, not as -flags):",
+        f"  {cmd:<{w}}explain only, change nothing (this screen)",
+        f"  {cmd + ' Y=1':<{w}}do it",
+        f"  {cmd + ' Y=1 RESTART=1':<{w}}do it, quitting a running Obsidian first (macOS)",
+        f"  {raw} -y --restart   the same without make",
+    ])
 
 
-def explain(vault: Path, restart: bool = False) -> str:
+def explain(vault: Path, restart: bool = False, cmd: str = "make open", sync: str = "make sync",
+            raw: str = "uv run docsbrain open") -> str:
     """What `docsbrain open -y` would do on this machine, without doing it."""
     config = find_config()
     target = vault.resolve()
@@ -204,7 +207,7 @@ def explain(vault: Path, restart: bool = False) -> str:
     known = registered(config, vault)
     running = is_running()
     lines = [
-        "make open: open the brain as a vault in the Obsidian desktop app.",
+        f"{cmd}: open {vault.name} as a vault in the Obsidian desktop app.",
         "",
         "Nothing has been changed. When you confirm, this command will:",
     ]
@@ -226,30 +229,30 @@ def explain(vault: Path, restart: bool = False) -> str:
         f"  brain already a vault:    {'yes' if known else 'no'}",
         f"  Obsidian running:         {'yes' if running else 'no'}",
         "",
-        *next_step(built, installed, known, running),
+        *next_step(built, installed, known, running, cmd, sync),
         "",
-        USAGE,
+        usage(cmd, raw),
     ]
     return "\n".join(lines)
 
 
-def open_vault(vault: Path, restart: bool = False) -> int:
+def open_vault(vault: Path, restart: bool = False, cmd: str = "make open", sync: str = "make sync") -> int:
     """Register the brain with Obsidian if needed and open it. Returns an exit code."""
     built = (vault / "Home.md").exists()
     installed = built and is_installed()
     if not (built and installed):
-        log.error("\n".join(next_step(built, installed, False, False)))
+        log.error("\n".join(next_step(built, installed, False, False, cmd, sync)))
         return 2 if not built else 3
     config = find_config()
     uri = open_uri(vault)
     if not registered(config, vault):
         if is_running():
             if not restart:
-                log.error("\n".join(next_step(True, True, False, True)))
+                log.error("\n".join(next_step(True, True, False, True, cmd, sync)))
                 return 4
             log.info("Quitting Obsidian so it picks up the new vault")
             if not quit_obsidian():
-                log.error("Could not quit Obsidian. Quit it yourself (Cmd+Q), then run:\n    %s", MAKE_YES)
+                log.error("Could not quit Obsidian. Quit it yourself (Cmd+Q), then run:\n    %s Y=1", cmd)
                 return 4
         register(config, vault)
         log.info("Registered %s as an Obsidian vault (%s)", vault.resolve(), config)

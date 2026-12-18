@@ -7,6 +7,9 @@
     docsbrain status            # show what would be imported
     docsbrain open              # explain how brain/ would be opened in Obsidian
     docsbrain open -y           # register brain/ with Obsidian and open it
+
+A brain whose config lists ``vaults:`` builds one Obsidian vault per entry into
+``vaults/<folder>/``; ``--vault NAME`` limits a command to one of them.
 """
 
 from __future__ import annotations
@@ -19,7 +22,8 @@ from pathlib import Path
 
 from .adapters import get_adapter
 from .core.build import Builder
-from .core.config import CONFIG_NAME, find_root, load_config
+from .core.config import CONFIG_NAME, BrainConfig, find_root, load_config
+from .core.links import Target, obsidian_link
 from .core.organise import Organiser, load_taxonomy
 from .core.upstream import GitUpstream
 
@@ -33,6 +37,8 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     common.add_argument("--cache", type=Path, default=root / ".cache", help="where to keep upstream data")
     common.add_argument("-o", "--out", type=Path, default=root / "brain", help="Obsidian vault folder")
     common.add_argument("-p", "--products", default="", help="comma-separated product slugs (default: all enabled)")
+    common.add_argument("--vault", default="", help="only this vault, when the config lists vaults (default: all)")
+    common.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
     common.add_argument("--offline", action="store_true", help="use the cached clone, do not fetch")
     common.add_argument("-v", "--verbose", action="store_true")
 
@@ -46,6 +52,9 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     op = sub.add_parser("open", help="open the brain in Obsidian (explains only; add -y to act)")
     op.add_argument("-y", "--yes", action="store_true", help="really register the vault in Obsidian and open it")
     op.add_argument("-o", "--out", type=Path, default=root / "brain", help="Obsidian vault folder")
+    op.add_argument("-c", "--config", type=Path, default=root / CONFIG_NAME, help="brain config (YAML)")
+    op.add_argument("--vault", default="", help="which vault to open, when the config lists vaults")
+    op.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
     op.add_argument("--restart", action="store_true", help="quit a running Obsidian first (macOS)")
     op.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args(argv)
@@ -57,12 +66,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "open":
         from .core.obsidian import explain, open_vault
 
+        out, cmd, sync, raw = args.out, "make open", "make sync", "uv run docsbrain open"
+        if args.config.is_file():
+            config = load_config(args.config)
+            if config.vaults:
+                if args.vault not in config.vaults:
+                    log.error("Pick a vault to open: %s", ", ".join(f"--vault {v}" for v in config.vaults))
+                    return 2
+                out = args.vaults_dir / config.vaults[args.vault].folder
+                cmd, sync = f"make open-{args.vault}", f"make sync VAULT={args.vault}"
+                raw = f"uv run docsbrain open --vault {args.vault}"
         if not args.yes:
-            print(explain(args.out, restart=args.restart))
+            print(explain(out, restart=args.restart, cmd=cmd, sync=sync, raw=raw))
             return 0
-        return open_vault(args.out, restart=args.restart)
+        return open_vault(out, restart=args.restart, cmd=cmd, sync=sync)
 
     config = load_config(args.config)
+    if args.vault and args.vault not in config.vaults:
+        known = ", ".join(config.vaults) or "none; this config has no vaults"
+        log.error("Unknown vault %s. Known: %s", args.vault, known)
+        return 2
     only = {p.strip() for p in args.products.split(",") if p.strip()} or None
     if only:
         unknown = only - set(config.products)
@@ -74,7 +97,14 @@ def main(argv: list[str] | None = None) -> int:
     up = GitUpstream(clone, config.repo, config.ref)
     up.ensure_clone(offline=offline)
     adapter = get_adapter(config.adapter)(config, up, args.cache / config.name, offline=offline)
-    sources = adapter.resolve(config.enabled_products(only))
+    vault_ids = ([args.vault] if args.vault else list(config.vaults)) if config.vaults else [None]
+    # Every vault's products, and the products vaults link to, are loaded so that references
+    # between them resolve (to notes, to other vaults or to the site); only the chosen vaults
+    # are written, and link-only products are never written.
+    load = config.vault_products() | {s for v in config.vaults.values() for s in v.links}
+    if only:
+        load &= only
+    sources = adapter.resolve(config.enabled_products(load))
 
     if args.cmd == "status":
         print(f"upstream {config.repo} @ {up.commit()[:12]} ({up.commit_date()})")
@@ -93,20 +123,82 @@ def main(argv: list[str] | None = None) -> int:
         log.debug("Upstream folder %s is not in %s", name, config.path.name)
 
     adapter.prepare(sources)
-    pages = adapter.load(sources)
+    loaded = [s for s in sources if s.product in load]
+    pages = adapter.load(loaded)
     adapter.finish(pages)
-    organiser = Organiser(config, load_taxonomy(config.taxonomy_path))
-    builder = Builder(config, args.out, organiser)
-    builder.add_pages(pages)
-    trees = adapter.nav(sources, builder.index)
-    stats = builder.write(sources, trees, adapter.redirects(sources), up.commit(), up.commit_date(), adapter=adapter)
-    removed = builder.cleanup({s.product for s in sources} if only else None)
-    log.info("Wrote %d notes and %d navigation hubs (%d files touched, %d stale removed) in %.0fs",
-             stats["notes"], stats["hubs"], len(builder.written), removed, time.time() - started)
-    log.info("Links: %s", stats["links"])
-    if builder.warnings:
-        log.warning("%d warnings; see %s", len(builder.warnings), args.out / "_meta" / "build-report.md")
+    redirects = adapter.redirects(loaded)
+    taxonomy = load_taxonomy(config.taxonomy_path)
+    for vault_id in vault_ids:
+        if vault_id is None:
+            out, vcfg, vsources = args.out, config, loaded
+        else:
+            vcfg = config.for_vault(vault_id)
+            out = args.vaults_dir / vcfg.vault.folder
+            vsources = [s for s in loaded if s.product in vcfg.products]
+            if not vsources:
+                continue
+            log.info("Vault %s -> %s", vault_id, out)
+        builder = Builder(vcfg, out, Organiser(vcfg, taxonomy))
+        builder.add_pages([p for p in pages if p.product in vcfg.products])
+        if vault_id is not None:
+            builder.foreign = _foreign_targets(config, vault_id, pages)
+            _link_section(builder, config, vcfg, sources)
+        trees = adapter.nav(vsources, builder.index)
+        stats = builder.write(vsources, trees, redirects, up.commit(), up.commit_date(), adapter=adapter)
+        if config.template:
+            _copy_template(config.template, out)
+        removed = builder.cleanup({s.product for s in vsources} if only else None)
+        log.info("Wrote %d notes and %d navigation hubs (%d files touched, %d stale removed) in %.0fs",
+                 stats["notes"], stats["hubs"], len(builder.written), removed, time.time() - started)
+        log.info("Links: %s", stats["links"])
+        if builder.warnings:
+            log.warning("%d warnings; see %s", len(builder.warnings), out / "_meta" / "build-report.md")
     return 0
+
+
+def _copy_template(template: Path, out: Path) -> None:
+    """Copy the brain's hand-written vault files (for example AGENTS.md and Obsidian settings).
+    Guides are kept up to date; files under ``.obsidian/`` are only added when missing, so
+    settings changed in Obsidian are kept."""
+    if not template.is_dir():
+        log.warning("Vault template %s not found", template)
+        return
+    for src in sorted(p for p in template.rglob("*") if p.is_file()):
+        rel = src.relative_to(template)
+        dest = out / rel
+        if rel.parts[0] == ".obsidian" and dest.exists():
+            continue
+        if dest.exists() and dest.read_bytes() == src.read_bytes():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(src.read_bytes())
+
+
+def _foreign_targets(config: BrainConfig, vault_id: str, pages) -> dict[str, Target]:
+    """Pages that live only in other vaults, as link targets that open those vaults."""
+    own = set(config.vaults[vault_id].products)
+    home: dict[str, str] = {}
+    for vid, v in config.vaults.items():
+        if vid != vault_id:
+            for slug in v.products:
+                home.setdefault(slug, v.folder)
+    return {p.url: Target(p.note, p.doc.headings, vault=home[p.product])
+            for p in pages if p.product not in own and p.product in home}
+
+
+def _link_section(builder: Builder, config: BrainConfig, vcfg: BrainConfig, sources) -> None:
+    """A Home section linking the docs of products this vault does not import."""
+    by_product = {s.product: s for s in sources}
+    lines = []
+    for slug in vcfg.vault.links:
+        s = by_product.get(slug)
+        if s and s.url_base:
+            lines.append(f"- [{config.products[slug].title}]({builder.full_url(s.url_base)})")
+    if lines:
+        builder.home_sections[vcfg.vault.links_heading] += lines
+    others = [v for v in config.vaults.values() if v.id != vcfg.vault.id]
+    if others:
+        builder.home_sections["Other vaults"] += [f"- [{v.title}]({obsidian_link(v.folder, 'Home')})" for v in others]
 
 
 if __name__ == "__main__":

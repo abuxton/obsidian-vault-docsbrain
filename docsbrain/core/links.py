@@ -3,7 +3,9 @@
 Adapters write links to the docs site as site paths (``/docs/manual/x``) or
 full site URLs. A link whose path is a page we imported becomes an Obsidian
 wikilink (to the heading when the anchor is known); every other link to the
-site becomes an absolute link, so nothing is left dangling.
+site becomes an absolute link, so nothing is left dangling. When a brain is
+split into several vaults, a link to a page that lives in another vault opens
+that vault in Obsidian (an ``obsidian://open`` link).
 """
 
 from __future__ import annotations
@@ -71,6 +73,11 @@ def wiki_heading(heading: str) -> str:
 class Target:
     note: str  # vault path without .md
     headings: dict[str, str]  # anchor -> heading text
+    vault: str | None = None  # another vault's name, when the page lives there
+
+
+def obsidian_link(vault: str, note: str) -> str:
+    return f"obsidian://open?vault={quote(vault, safe='')}&file={quote(note, safe='/')}"
 
 
 class Linker:
@@ -93,6 +100,8 @@ class Linker:
         self.normalise = normalise
         self.is_internal = is_internal or (lambda path: path.startswith(self.internal_prefixes))
         self.stats = {"wikilinks": 0, "external": 0, "unresolved_internal": 0}
+        if any(tg.vault for tg in index.values()):
+            self.stats["other_vault"] = 0
         self.unresolved: dict[str, int] = {}
 
     # -- resolution ------------------------------------------------------
@@ -172,6 +181,10 @@ class Linker:
                     self.unresolved[key] = self.unresolved.get(key, 0) + 1
                 title = f' "{m.group("title")}"' if m.group("title") else ""
                 return f"[{text}]({self.site_url(spath)}{title})"
+            if target.vault:
+                self.stats["other_vault"] += 1
+                title = f' "{m.group("title")}"' if m.group("title") else ""
+                return f"[{text}]({obsidian_link(target.vault, target.note)}{title})"
             self.stats["wikilinks"] += 1
             heading = target.headings.get(anchor, "") if anchor else ""
             dest = "" if target is self_target else target.note
