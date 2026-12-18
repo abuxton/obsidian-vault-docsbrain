@@ -7,7 +7,7 @@ to one docs source lives in this file or in the adapter, never in the core.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -55,6 +55,26 @@ class License:
 
 
 @dataclass
+class Vault:
+    """One Obsidian vault built from part of the brain's products.
+
+    A brain without ``vaults:`` builds every product into one vault. With
+    ``vaults:``, each vault gets the listed products as notes, its own Home,
+    colours and Obsidian entry, and links to the docs of ``links`` products
+    (which it does not import). Links to pages that live in another vault open
+    that vault in Obsidian.
+    """
+
+    id: str
+    title: str
+    folder: str  # vault folder name, also its name in Obsidian
+    products: list[str]
+    description: str = ""
+    links: list[str] = field(default_factory=list)  # products shown as links to the site only
+    links_heading: str = "More documentation on the web"
+
+
+@dataclass
 class BrainConfig:
     path: Path
     name: str  # short id, used for state and CSS file names
@@ -72,6 +92,10 @@ class BrainConfig:
     taxonomy_path: Path | None = None
     clone_dir: str = ""  # upstream clone folder, relative to the brain repo (default .cache/<name>/upstream)
     obsidian_legacy_names: list[str] = field(default_factory=list)  # old snippet/state names to migrate
+    vaults: dict[str, Vault] = field(default_factory=dict)  # empty: one vault with every product
+    vault: Vault | None = None  # set on the per-vault view from for_vault()
+    max_code_line: int = 1000  # longer lines inside code blocks are cut (0: never)
+    template: Path | None = None  # hand-written files copied into every vault (obsidian.template)
 
     @property
     def root(self) -> Path:
@@ -83,6 +107,21 @@ class BrainConfig:
 
     def group_of(self, slug: str) -> Group | None:
         return next((g for g in self.groups if slug in g.products), None)
+
+    def vault_products(self) -> set[str]:
+        """Products imported into at least one vault (every product when there are no vaults)."""
+        if not self.vaults:
+            return set(self.products)
+        return {s for v in self.vaults.values() for s in v.products}
+
+    def for_vault(self, vault_id: str) -> BrainConfig:
+        """This config narrowed to one vault: its products, groups, title and description."""
+        v = self.vaults[vault_id]
+        keep = set(v.products)
+        products = {s: p for s, p in self.products.items() if s in keep}
+        groups = [replace(g, products=[s for s in g.products if s in keep]) for g in self.groups]
+        return replace(self, title=v.title, description=v.description or self.description,
+                       products=products, groups=[g for g in groups if g.products], vault=v)
 
 
 def load_config(path: Path | None = None) -> BrainConfig:
@@ -113,6 +152,18 @@ def load_config(path: Path | None = None) -> BrainConfig:
         if p.group and p.group not in group_ids:
             raise ValueError(f"product {p.slug!r} names unknown group {p.group!r}")
     lic = raw.get("license", {}) or {}
+    vaults: dict[str, Vault] = {}
+    for vid, v in (raw.get("vaults") or {}).items():
+        v = v or {}
+        listed = list(v.get("products", [])) + list(v.get("links", []))
+        missing = [s for s in listed if s not in products]
+        if missing:
+            raise ValueError(f"vault {vid!r} names unknown product(s): {', '.join(missing)}")
+        vaults[vid] = Vault(vid, v.get("title", vid), v.get("folder", vid), list(v.get("products", [])),
+                            v.get("description", ""), list(v.get("links", [])),
+                            v.get("links_heading", "More documentation on the web"))
+    notes = raw.get("notes", {}) or {}
+    obs = raw.get("obsidian", {}) or {}
     tax = brain.get("taxonomy")
     return BrainConfig(
         path=path.resolve(),
@@ -131,4 +182,7 @@ def load_config(path: Path | None = None) -> BrainConfig:
         taxonomy_path=(path.parent / tax).resolve() if tax else None,
         clone_dir=up.get("clone_dir", ""),
         obsidian_legacy_names=list((raw.get("obsidian") or {}).get("legacy_names", []) or []),
+        vaults=vaults,
+        max_code_line=int(notes.get("max_code_line", 1000)),
+        template=(path.parent.parent / obs["template"]).resolve() if obs.get("template") else None,
     )

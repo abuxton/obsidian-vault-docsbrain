@@ -38,7 +38,7 @@ A brain repository has `config/brain.yaml` (plus an optional taxonomy) and a
 Makefile, and adds docsbrain as a dependency:
 
 ```sh
-uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.1.1"
+uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.2.0"
 uv run docsbrain status
 uv run docsbrain sync          # fetch upstream and build brain/
 uv run docsbrain open          # explains only; add -y to register the vault in Obsidian
@@ -47,6 +47,36 @@ uv run docsbrain open          # explains only; add -y to register the vault in 
 Commands run from the brain repository (or any folder below it). docsbrain
 finds `config/brain.yaml` there, keeps upstream data in `.cache/` and writes
 the vault to `brain/`.
+
+### Several vaults from one brain
+
+A large docs source can be split into several vaults. List them under
+`vaults:` in `config/brain.yaml`:
+
+```yaml
+vaults:
+  cloud:
+    title: Cloud docs brain
+    folder: docs-cloud            # vaults/docs-cloud/, and its name in Obsidian
+    products: [cloud, cloud-cli, shell]
+    links: [node-driver, charts]  # listed on Home as web links, not imported
+  server:
+    title: Server docs brain
+    folder: docs-server
+    products: [manual, ops, shell]
+obsidian:
+  template: config/vault          # hand-written files copied into every vault
+```
+
+`docsbrain sync` then builds every vault into `vaults/<folder>/`, and
+`--vault cloud` limits a command to one (`docsbrain open --vault cloud`). All
+products are loaded together, so references between them still resolve: a link
+to a page that lives in another vault becomes an `obsidian://open` link to that
+vault, and a link to a link-only product goes to the site. Each Home links to
+the other vaults. A product may be in more than one vault.
+
+Long lines inside code blocks (for example example output with whole vectors)
+are cut at `notes.max_code_line` characters (default 1000; 0 keeps them).
 
 ## Develop
 

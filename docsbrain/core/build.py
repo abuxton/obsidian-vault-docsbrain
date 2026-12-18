@@ -60,6 +60,8 @@ class Builder:
         # extra lines adapters add to product hubs and to Home (heading -> lines)
         self.product_sections: dict[str, list[str]] = defaultdict(list)
         self.home_sections: dict[str, list[str]] = defaultdict(list)
+        # pages imported into other vaults of the same brain (site path -> target with its vault)
+        self.foreign: dict[str, Target] = {}
 
     # -- input -------------------------------------------------------------
     def add_pages(self, pages: list[Page]) -> None:
@@ -142,7 +144,7 @@ class Builder:
         notes, hubs and sections."""
         self._name_trees(trees)
         self.targets = {url: Target(p.note, p.doc.headings) for url, p in self.index.items()}
-        linker = Linker(self.targets, redirects, self.config.site,
+        linker = Linker({**self.foreign, **self.targets}, redirects, self.config.site,
                         tuple(self.config.adapter_options.get("internal_prefixes", ["/"])),
                         **(adapter.link_options() if adapter else {}))
         if adapter:
@@ -151,6 +153,8 @@ class Builder:
             body = linker.rewrite_links(page.doc.body, page.url, self.targets[page.url])
             if adapter:
                 body = adapter.on_note(page, body)
+            if self.config.max_code_line:
+                body = cap_code_lines(body, self.config.max_code_line)
             self._write(page.note + ".md", self._note_text(page, body))
         if adapter:
             adapter.after_notes(self, linker)
@@ -579,6 +583,26 @@ def _tree_urls(items: list[NavItem]):
         if item.url and item.url.startswith("/"):
             yield item.url.rstrip("/")
         yield from _tree_urls(item.children)
+
+
+def cap_code_lines(body: str, limit: int) -> str:
+    """Cut lines longer than ``limit`` characters inside fenced code blocks (for example example
+    output that embeds a whole vector), saying how much was left out. Prose is never cut."""
+    out, fence = [], None
+    for line in body.split("\n"):
+        m = _FENCE.match(line)
+        if m and fence is None:
+            fence = m.group(2)
+        elif m and m.group(2)[0] == fence[0] and len(m.group(2)) >= len(fence) and not line[m.end():].strip():
+            fence = None
+        elif fence is not None and len(line) > limit:
+            keep = limit // 2
+            line = f"{line[:keep]} … [{len(line) - keep:,} more characters cut; the full example is on the source page]"
+        out.append(line)
+    return "\n".join(out)
+
+
+_FENCE = re.compile(r"^([ >]*)(`{3,}|~{3,})")
 
 
 def _repo_url(repo: str) -> str:
