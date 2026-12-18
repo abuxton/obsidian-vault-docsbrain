@@ -1,5 +1,11 @@
 # obsidian-vault-docsbrain
 
+[![CI](https://img.shields.io/github/actions/workflow/status/abuxton/obsidian-vault-docsbrain/ci.yml?branch=main&label=CI)](https://github.com/abuxton/obsidian-vault-docsbrain/actions/workflows/ci.yml)
+[![Latest tag](https://img.shields.io/github/v/tag/abuxton/obsidian-vault-docsbrain?sort=semver)](https://github.com/abuxton/obsidian-vault-docsbrain/tags)
+[![License](https://img.shields.io/github/license/abuxton/obsidian-vault-docsbrain)](https://github.com/abuxton/obsidian-vault-docsbrain/blob/main/LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org)
+[![Obsidian](https://img.shields.io/badge/Obsidian-vault-7C3AED?logo=obsidian&logoColor=white)](https://obsidian.md)
+
 **docsbrain** turns a documentation repository into an
 [Obsidian](https://obsidian.md) vault, a "brain" that people browse and agents
 read as plain Markdown files. Every page becomes a note, and links between
