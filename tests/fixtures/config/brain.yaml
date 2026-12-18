@@ -1,5 +1,5 @@
-# The MongoDB docs brain: where the docs come from and what goes in.
-# Read by docbrain on every build; edit and run `make sync` to change coverage.
+# An example brain config for the Snooty adapter (mongodb/docs): where the docs
+# come from and what goes in. Read by docsbrain on every build; edit and run `make sync` to change coverage.
 #
 # brain:    name (short id for state and CSS files), title and blurb on Home,
 #           and the taxonomy file the organiser reads.
@@ -42,7 +42,7 @@ license:
     under the Creative Commons Attribution-NonCommercial-ShareAlike 3.0 United
     States License. They were changed: reStructuredText was converted to
     Markdown, links were rewritten, and hubs, tags and properties were added by
-    docbrain (https://github.com/abuxton/obsidian-vault-mongodb).
+    docsbrain (https://github.com/abuxton/obsidian-vault-docsbrain).
 
     Use this vault for personal, non-commercial purposes. If you share it, share
     it non-commercially under the same licence and keep this notice. Each note

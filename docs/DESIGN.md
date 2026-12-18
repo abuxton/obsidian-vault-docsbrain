@@ -2,12 +2,13 @@
 
 ## Goals
 
-- One vault covering the MongoDB documentation, latest released version of
-  each product, useful in Obsidian and to agents reading files.
+- Turn a documentation repository into one vault covering the latest released
+  version of each product, useful in Obsidian and to agents reading files.
 - Regenerated from upstream by one command; nothing maintained by hand.
-- Tooling only in git: notes are built locally (see [LICENSING.md](LICENSING.md)).
-- A reusable toolkit: the same core should build the HashiCorp brain and other
-  docs sources, each through its own adapter.
+- Tooling only in git: notes are built locally, because upstream docs carry
+  their own licences.
+- A reusable toolkit: the same core builds brains from different docs sources,
+  each through its own adapter.
 
 ## docsbrain: core and adapters
 
@@ -68,7 +69,7 @@ version of each product from the git tree), `sparse_patterns`, `prepare`,
   snooty-parser's `rstspec.toml`.
 - Content is in RST today; upstream converts RST to MDX in CI and the
   `content-mdx/` folder is empty. If upstream switches authoring to MDX, a new
-  adapter (or the HashiCorp MDX converter) can read it.
+  adapter (or the `mdx` adapter) can read it.
 
 ### What "latest" means
 
@@ -139,6 +140,6 @@ directives. A page's `up` is the first hub of its own product that links it.
 
 ## Next steps
 
-- Move the HashiCorp brain onto this core as an `mdx` adapter (issue #9).
+- An `mdx` adapter for MDX docs sources (#3).
 - Per-product summary notes and an MCP-friendly search index from
   `_meta/index.jsonl`.
