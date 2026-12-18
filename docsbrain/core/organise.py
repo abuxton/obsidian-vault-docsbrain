@@ -46,9 +46,26 @@ class Edition:
 
 
 @dataclass
+class Collection:
+    """A product whose pages are each about another product (HashiCorp Validated Designs:
+    ``/validated-designs/vault-...`` is about Vault). Its notes get ``<id>/<product>`` tags, a
+    ``related`` link to that product's hub and that product's colour a shade lighter; product
+    hubs list them and an ``All - <title> by product`` hub groups them."""
+
+    id: str
+    product: str
+    title: str
+    description: str = ""
+    lighten: float = 0.45
+    exclude: set[str] = field(default_factory=set)  # products a page is never "about"
+
+
+@dataclass
 class Taxonomy:
     types: list[TypeRule]
     editions: list[Edition] = field(default_factory=list)
+    collections: list[Collection] = field(default_factory=list)
+    home_heading: str = "Guidance and learning"  # Home section for collections and adapter extras
     related: dict[str, list[str]] = field(default_factory=dict)
     family_step: float = 0.12  # how much lighter each further product in a group is
     family_max: float = 0.6
@@ -71,9 +88,16 @@ def load_taxonomy(path: Path | None) -> Taxonomy:
         for e in raw.get("editions", [])
     ]
     colors = raw.get("colors", {}) or {}
+    collections = [
+        Collection(c["id"], c["product"], c.get("title", c["id"]), c.get("description", ""),
+                   float(c.get("lighten", 0.45)), set(c.get("exclude", [])))
+        for c in raw.get("collections", []) or []
+    ]
     return Taxonomy(
         types=types,
         editions=editions,
+        collections=collections,
+        home_heading=raw.get("home_heading", "Guidance and learning"),
         related={k: list(v) for k, v in (raw.get("related") or {}).items()},
         family_step=float(colors.get("family_step", 0.12)),
         family_max=float(colors.get("family_max", 0.6)),
@@ -117,10 +141,49 @@ class Organiser:
                 colors[slug] = p.color
         return colors
 
-    def note_fields(self, product: str, slug: str, url: str) -> dict:
-        editions = [e.id for e in self.tax.editions
-                    if product in e.products or (e.regex is not None and e.regex.search(url))]
-        return {"type": classify(slug, self.tax), "edition": editions}
+    def note_fields(self, product: str, slug: str, url: str, editions: list[str] | None = None) -> dict:
+        """Type, editions and (for collections) the product a page is about.
+
+        ``editions`` are the page's own editions (from its source or the adapter); taxonomy rules
+        add more by product or URL."""
+        eds = list(editions or [])
+        for e in self.tax.editions:
+            if e.id not in eds and (product in e.products or (e.regex is not None and e.regex.search(url))):
+                eds.append(e.id)
+        out = {"type": classify(slug, self.tax), "edition": eds}
+        for c in self.tax.collections:
+            if product == c.product:
+                about = self.about(c, slug)
+                if about:
+                    out["about"] = (c.id, about)
+        return out
+
+    def about(self, collection: Collection, slug: str) -> str | None:
+        """Product a collection page is about, from the first segment below the product."""
+        head = slug.strip("/").split("/")[0] if slug else ""
+        if not head:
+            return None
+        for other in sorted(self.config.products, key=len, reverse=True):
+            if other in collection.exclude or other == collection.product:
+                continue
+            if head == other or head.startswith(other + "-"):
+                return other
+        return None
+
+    def collection_color(self, collection: Collection, product: str) -> str | None:
+        base = self.colors.get(product)
+        return lighten(base, collection.lighten) if base else None
+
+    def _collection_colors(self) -> list[tuple[Collection, str, str]]:
+        out = []
+        for c in self.tax.collections:
+            for slug in self.colors:
+                if slug in c.exclude or slug == c.product:
+                    continue
+                color = self.collection_color(c, slug)
+                if color:
+                    out.append((c, slug, color))
+        return out
 
     # -- obsidian config --------------------------------------------------
     def write_obsidian(self, out: Path) -> list[str]:
@@ -133,10 +196,17 @@ class Organiser:
         graph_path = cfg / "graph.json"
         graph = _read_json(graph_path)
         groups = [{"query": "tag:#hub", "color": _rgb("#FFFFFF")}]
+        # collections first: Obsidian uses the first matching group
+        groups += [{"query": f"tag:#{c.id}/{slug}", "color": _rgb(color)} for c, slug, color in self._collection_colors()]
         groups += [{"query": f"tag:#product/{slug}", "color": _rgb(c)} for slug, c in self.colors.items()]
         graph["colorGroups"] = groups
         state_path = cfg / f"{name}.json"
         state = _read_json(state_path)
+        for old in self.config.obsidian_legacy_names:  # keep what an earlier tool already applied
+            legacy = cfg / f"{old}.json"
+            if not state and legacy.is_file():
+                state = _read_json(legacy)
+            legacy.unlink(missing_ok=True)
         if state.get("graphDefaultsVersion", 0) < GRAPH_DEFAULTS_VERSION:
             graph.update(GRAPH_DEFAULTS)
             state["graphDefaultsVersion"] = GRAPH_DEFAULTS_VERSION
@@ -153,6 +223,11 @@ class Organiser:
         appearance_path = cfg / "appearance.json"
         appearance = _read_json(appearance_path)
         enabled = appearance.setdefault("enabledCssSnippets", [])
+        # snippets an earlier tool wrote for this vault (obsidian.legacy_names in brain.yaml)
+        for old in self.config.obsidian_legacy_names:
+            if old in enabled:
+                enabled.remove(old)
+            (snippets / f"{old}.css").unlink(missing_ok=True)
         if name not in enabled:
             enabled.append(name)
         appearance_path.write_text(json.dumps(appearance, indent=2) + "\n")
@@ -171,6 +246,21 @@ class Organiser:
                 f"  color: {color};",
                 "}",
                 f'.nav-folder-title[data-path="{slug}"] {{ font-weight: 600; border-left: 3px solid {color}; }}',
+            ]
+        coll = self._collection_colors()
+        if coll:
+            lines += ["", "/* Collections: the product's colour a shade lighter (longer prefixes last so they win) */"]
+        for c, slug, color in sorted(coll, key=lambda x: (x[0].id, len(x[1]))):
+            lines += [
+                (f'.nav-folder-title[data-path^="{c.product}/{slug}"], '
+                 f'.nav-file-title[data-path^="{c.product}/{slug}"] {{'),
+                f"  color: {color};",
+                "}",
+                f'a.tag[href="#{c.id}/{slug}"], .multi-select-pill[data-tag="{c.id}/{slug}"] {{',
+                f"  background-color: color-mix(in srgb, {color} 22%, transparent);",
+                f"  color: {color};",
+                f"  border: 1px solid color-mix(in srgb, {color} 55%, transparent);",
+                "}",
             ]
         lines += ["", "/* Tags: products, types and editions */"]
         tag_colors = [("product", self.colors),

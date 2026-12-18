@@ -10,4 +10,8 @@ def get_adapter(name: str) -> type[Adapter]:
         from .snooty import SnootyAdapter
 
         return SnootyAdapter
-    raise SystemExit(f"Unknown adapter {name!r}. Known: snooty")
+    if name == "mdx":
+        from .mdx import MdxAdapter
+
+        return MdxAdapter
+    raise SystemExit(f"Unknown adapter {name!r}. Known: snooty, mdx")

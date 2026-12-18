@@ -57,6 +57,9 @@ class Builder:
         self.page_hub: dict[str, str] = {}  # site path -> hub note
         self.written: list[str] = []
         self.warnings: list[str] = []
+        # extra lines adapters add to product hubs and to Home (heading -> lines)
+        self.product_sections: dict[str, list[str]] = defaultdict(list)
+        self.home_sections: dict[str, list[str]] = defaultdict(list)
 
     # -- input -------------------------------------------------------------
     def add_pages(self, pages: list[Page]) -> None:
@@ -67,7 +70,8 @@ class Builder:
                 continue
             self.index[page.url] = page
             self.pages.append(page)
-            self.fields[page.url] = self.org.note_fields(page.product, page.slug, page.url)
+            editions = page.doc.editions if page.doc.editions is not None else page.source.editions
+            self.fields[page.url] = self.org.note_fields(page.product, page.slug, page.url, editions)
             for w in page.doc.warnings:
                 self.warnings.append(f"{page.product}/{page.slug or '(index)'}: {w}")
 
@@ -83,6 +87,16 @@ class Builder:
         taken = {self.product_hub(s) for s in self.config.products}
         for tree in trees:
             product = self.config.products.get(tree.product)
+            if tree.name:
+                name = base = f"{HUBS_DIR}/{safe_name(tree.name)}"
+                if name in taken:  # e.g. the same name as the product hub
+                    name = base = f"{base} - navigation"
+                n = 2
+                while name in taken:
+                    name, n = f"{base} {n}", n + 1
+                taken.add(name)
+                self.tree_hub[tree.id] = name
+                continue
             title = tree.title
             if title.isupper():
                 title = title.capitalize()
@@ -102,7 +116,18 @@ class Builder:
             taken.add(name)
             self.tree_hub[tree.id] = name
         self.trees = trees
-        # a page's hub: the first tree of its own product that links it, else any tree
+        # a page's hub: the tree with the longest URL base covering it (trees that set one) ...
+        based = [t for t in trees if t.base]
+        for page in self.pages:
+            best = None
+            for t in based:
+                if (t.source in (None, page.source.id) and t.product == page.product
+                        and (page.url == t.base or page.url.startswith(t.base.rstrip("/") + "/"))
+                        and (best is None or len(t.base) > len(best.base))):
+                    best = t
+            if best:
+                self.page_hub[page.url] = self.tree_hub[best.id]
+        # ... else the first tree of its own product that links it, else any tree
         for prefer_own in (True, False):
             for tree in trees:
                 for url in _tree_urls(tree.items):
@@ -112,14 +137,24 @@ class Builder:
 
     # -- write ---------------------------------------------------------------
     def write(self, sources: list[Source], trees: list[NavTree], redirects: dict[str, str],
-              upstream_commit: str, upstream_date: str) -> dict:
+              upstream_commit: str, upstream_date: str, adapter=None) -> dict:
+        """Write every note and hub. ``adapter`` hooks (see ``Adapter``) may add link rules,
+        notes, hubs and sections."""
         self._name_trees(trees)
-        targets = {url: Target(p.note, p.doc.headings) for url, p in self.index.items()}
-        linker = Linker(targets, redirects, self.config.site,
-                        tuple(self.config.adapter_options.get("internal_prefixes", ["/"])))
+        self.targets = {url: Target(p.note, p.doc.headings) for url, p in self.index.items()}
+        linker = Linker(self.targets, redirects, self.config.site,
+                        tuple(self.config.adapter_options.get("internal_prefixes", ["/"])),
+                        **(adapter.link_options() if adapter else {}))
+        if adapter:
+            adapter.before_notes(self, linker)
         for page in self.pages:
-            body = linker.rewrite_links(page.doc.body, page.url, targets[page.url])
+            body = linker.rewrite_links(page.doc.body, page.url, self.targets[page.url])
+            if adapter:
+                body = adapter.on_note(page, body)
             self._write(page.note + ".md", self._note_text(page, body))
+        if adapter:
+            adapter.after_notes(self, linker)
+            self.warnings += adapter.warnings
         per_product = self._write_nav_hubs(sources)
         self._write_org_hubs(per_product)
         self._write_home(per_product)
@@ -154,8 +189,13 @@ class Builder:
         tags = [f"product/{product.slug}", f"type/{extra['type']}", *(f"edition/{e}" for e in editions)]
         if section:
             tags.append(f"section/{product.slug}/{_tag(section)}")
+        about = extra.get("about")
+        if about:
+            tags.append(f"{about[0]}/{about[1]}")
+        tags += [t for t in page.doc.tags if t not in tags]
         if product.group:
             tags.append(f"group/{product.group}")
+        related = ([f"[[{self.product_hub(about[1])}]]"] if about else []) + [f"[[{r}]]" for r in page.doc.related]
         hub = self.page_hub.get(page.url, self.product_hub(product.slug))
         data = {
             "title": page.doc.title or page.slug.rsplit("/", 1)[-1] or product.title,
@@ -171,7 +211,7 @@ class Builder:
             "upstream_path": page.file.as_posix(),
             "license": self.config.license.name or None,
             "up": f"[[{hub}]]",
-            "related": None,
+            "related": related or None,
             "tags": tags,
             "aliases": [page.doc.title] if page.doc.title else None,
         }
@@ -219,9 +259,10 @@ class Builder:
                 "title": name.split("/", 1)[1],
                 "type": "hub",
                 "product": tree.product if product else None,
+                **{k: v for k, v in tree.meta.items() if k != "tags"},
                 "url": self.full_url(tree.url) if tree.url and tree.url.startswith("/") else tree.url,
                 "up": f"[[{self.product_hub(tree.product)}]]" if product else "[[Home]]",
-                "tags": ["hub", *([f"product/{tree.product}"] if product else [])],
+                "tags": ["hub", *([f"product/{tree.product}"] if product else []), *tree.meta.get("tags", [])],
             }
             intro = [f"# {fm['title']}", ""]
             if tree.description:
@@ -242,11 +283,13 @@ class Builder:
 
     def _product_hub_text(self, product: Product, info: dict, orphans: list[Page]) -> str:
         group = self.config.group_of(product.slug)
+        editions = sorted({e for s in info["sources"] for e in s.editions})
         fm = {
             "title": product.title,
             "type": "product-hub",
             "product": product.slug,
             "group": product.group or None,
+            "edition": editions or None,
             "url": self.full_url(info["sources"][0].url_base) if info["sources"] else None,
             "up": "[[Home]]",
             "tags": ["hub", f"product/{product.slug}", *([f"group/{product.group}"] if product.group else [])],
@@ -256,12 +299,20 @@ class Builder:
             out += [product.description, ""]
         if group:
             out.append(f"Group: **{group.title}** · [[Home]]\n")
-        out.append("## Source\n")
-        out.append("| Upstream folder | Version | Pages |")
-        out.append("| --- | --- | --- |")
         counts = Counter(p.source.id for p in self.pages)
-        for s in info["sources"]:
-            out.append(f"| `{s.id}` | {s.version or 'unversioned'} | {counts[s.id]} |")
+        if any(s.editions for s in info["sources"]) or len(info["sources"]) > 1:
+            out.append("## Sources and editions\n")
+            out.append("| Source | Edition | Version | Pages |")
+            out.append("| --- | --- | --- | --- |")
+            for s in info["sources"]:
+                out.append(f"| {s.label or s.id} | {', '.join(s.editions) or '-'} | "
+                           f"{s.version or 'unversioned'} | {counts[s.id]} |")
+        else:
+            out.append("## Source\n")
+            out.append("| Upstream folder | Version | Pages |")
+            out.append("| --- | --- | --- |")
+            for s in info["sources"]:
+                out.append(f"| `{s.id}` | {s.version or 'unversioned'} | {counts[s.id]} |")
         landing = next((p for p in self.pages if p.product == product.slug and not p.slug), None)
         if landing:
             out.append(f"\nStart here: {wikilink(landing.note, landing.doc.title or product.title)}")
@@ -274,6 +325,17 @@ class Builder:
         for t in self.org.tax.types:
             if counts_t[t.id]:
                 out.append(f"- {wikilink(f'{name} - by type#{t.title}', t.title)} ({counts_t[t.id]})")
+        for c in self.org.tax.collections:
+            pages = self.collection_pages(c.id, product.slug)
+            if pages:
+                out.append(f"\n## {c.title} ({len(pages)})\n")
+                if c.description:
+                    out.append(c.description + "\n")
+                out += [self._note_line(p) for p in pages]
+            if product.slug == c.product:
+                out.append("\n## By product\n")
+                out.append(f"- {wikilink(self.all_hub(c.title + ' by product'), c.title + ' by product')}")
+        out += self.product_sections.get(product.slug, [])
         related = [r for r in self.org.tax.related.get(product.slug, []) if r in self.config.products]
         if related:
             out.append("\n## Related products\n")
@@ -285,8 +347,21 @@ class Builder:
                 out.append(f"- {wikilink(p.note, p.doc.title or p.slug)}")
         out.append("\n## Find notes\n")
         out.append(f"- Tag: #product/{product.slug}")
+        out += [f"- Tag: #edition/{e}" for e in editions]
         fm = {k: v for k, v in fm.items() if v is not None}
         return f"---\n{to_yaml(fm)}\n---\n\n" + "\n".join(out).rstrip() + "\n"
+
+    def collection_pages(self, collection_id: str, about: str) -> list[Page]:
+        return sorted((p for p in self.pages if self.fields[p.url].get("about") == (collection_id, about)),
+                      key=lambda p: p.url)
+
+    def hub_page(self, name: str, fm: dict, lines: list[str]) -> None:
+        """Write a hub note (for adapters); ``name`` is the vault path without .md."""
+        self._hub_page(name, fm, lines)
+
+    def write_note(self, rel: str, text: str) -> None:
+        """Write any file into the vault (for adapters); cleaned up when a later build stops writing it."""
+        self._write(rel, text)
 
     def _hub_page(self, name: str, fm: dict, lines: list[str]) -> None:
         fm = {k: v for k, v in fm.items() if v is not None}
@@ -325,6 +400,20 @@ class Builder:
                 lines.append(f"- {wikilink(f'{self.product_hub(slug)} - by type#{t.title}', title)} ({len(group)})")
             self._hub_page(self.all_hub(t.title), {
                 "title": f"All - {t.title}", "type": "hub", "up": "[[Home]]", "tags": ["hub", f"type/{t.id}"],
+            }, lines)
+        for c in self.org.tax.collections:
+            abouts = sorted({f["about"][1] for f in self.fields.values() if f.get("about", ("",))[0] == c.id})
+            if not abouts:
+                continue
+            lines = [f"{c.title} grouped by the product they cover. Back to [[Home]].", ""]
+            for slug in abouts:
+                pages = self.collection_pages(c.id, slug)
+                lines.append(f"\n## {self.config.products[slug].title} ({len(pages)})\n")
+                lines.append(f"Product hub: {wikilink(self.product_hub(slug), self.config.products[slug].title)}\n")
+                lines += [self._note_line(p) for p in pages]
+            self._hub_page(self.all_hub(c.title + " by product"), {
+                "title": f"All - {c.title} by product", "type": "hub", "up": "[[Home]]",
+                "tags": ["hub", f"product/{c.product}"],
             }, lines)
         for e in self.org.tax.editions:
             pages = [p for p in self.pages if e.id in self.fields[p.url]["edition"]]
@@ -388,6 +477,15 @@ class Builder:
             for e in self.org.tax.editions:
                 if ed_counts[e.id]:
                     out.append(f"- {wikilink(self.all_hub(e.title), e.title)} ({ed_counts[e.id]}): #edition/{e.id}")
+        extra = dict(self.home_sections)
+        for c in self.org.tax.collections:
+            if any(f.get("about", ("",))[0] == c.id for f in self.fields.values()):
+                extra.setdefault(self.org.tax.home_heading, []).append(
+                    f"- {wikilink(self.all_hub(c.title + ' by product'), c.title + ' by product')}")
+        for heading, lines in extra.items():
+            if lines:
+                out.append(f"\n### {heading}\n")
+                out += lines
         out.append("")
         self._write("Home.md", "\n".join(out))
 

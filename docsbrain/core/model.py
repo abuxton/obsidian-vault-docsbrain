@@ -16,6 +16,7 @@ class Source:
     root: Path  # folder on disk
     url_base: str  # site path every page URL starts with, e.g. /docs/drivers/node/current
     label: str = ""
+    editions: list[str] = field(default_factory=list)  # edition ids every page of this source has
     extra: dict = field(default_factory=dict)
 
 
@@ -29,6 +30,9 @@ class Doc:
     headings: dict[str, str] = field(default_factory=dict)  # anchor -> heading text
     meta: dict = field(default_factory=dict)  # extra note properties
     warnings: list[str] = field(default_factory=list)
+    editions: list[str] | None = None  # overrides the source's editions for this page
+    tags: list[str] = field(default_factory=list)  # extra tags
+    related: list[str] = field(default_factory=list)  # note paths shown as `related`
 
 
 @dataclass
@@ -64,3 +68,7 @@ class NavTree:
     items: list[NavItem]
     url: str | None = None  # landing page site path
     description: str = ""
+    name: str | None = None  # hub note name (without the hubs folder); default from title and product
+    source: str | None = None  # source id this tree belongs to
+    base: str | None = None  # URL prefix the tree covers: its pages take it as their `up` hub
+    meta: dict = field(default_factory=dict)  # extra hub properties

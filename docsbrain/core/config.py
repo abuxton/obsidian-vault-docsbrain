@@ -70,6 +70,8 @@ class BrainConfig:
     groups: list[Group]
     products: dict[str, Product]
     taxonomy_path: Path | None = None
+    clone_dir: str = ""  # upstream clone folder, relative to the brain repo (default .cache/<name>/upstream)
+    obsidian_legacy_names: list[str] = field(default_factory=list)  # old snippet/state names to migrate
 
     @property
     def root(self) -> Path:
@@ -127,4 +129,6 @@ def load_config(path: Path | None = None) -> BrainConfig:
         groups=groups,
         products=products,
         taxonomy_path=(path.parent / tax).resolve() if tax else None,
+        clone_dir=up.get("clone_dir", ""),
+        obsidian_legacy_names=list((raw.get("obsidian") or {}).get("legacy_names", []) or []),
     )
