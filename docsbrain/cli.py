@@ -15,10 +15,12 @@ A brain whose config lists ``vaults:`` builds one Obsidian vault per entry into
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .adapters import get_adapter
 from .core.build import Builder
@@ -98,13 +100,24 @@ def main(argv: list[str] | None = None) -> int:
     up.ensure_clone(offline=offline)
     adapter = get_adapter(config.adapter)(config, up, args.cache / config.name, offline=offline)
     vault_ids = ([args.vault] if args.vault else list(config.vaults)) if config.vaults else [None]
-    # Every vault's products, and the products vaults link to, are loaded so that references
-    # between them resolve (to notes, to other vaults or to the site); only the chosen vaults
-    # are written, and link-only products are never written.
-    load = config.vault_products() | {s for v in config.vaults.values() for s in v.links}
+    # Building every vault: all products (and those vaults link to) are loaded together, so
+    # references between them resolve to notes, to other vaults or to the site. Building one
+    # vault (--vault) downloads only its own products and links; products of other vaults are
+    # loaded too when an earlier full sync already downloaded them, so their links keep working.
+    # Link-only products are never written.
+    everything = config.vault_products() | {s for v in config.vaults.values() for s in v.links}
+    load = set(config.vaults[args.vault].products) | set(config.vaults[args.vault].links) if args.vault else everything
     if only:
         load &= only
-    sources = adapter.resolve(config.enabled_products(load))
+        everything &= only
+    sources = adapter.resolve(config.enabled_products(everything))
+    if args.vault and args.cmd != "status":
+        present = {s.product for s in sources if s.root.is_dir() and any(s.root.iterdir())}
+        extra = (present - load) & everything
+        if extra:
+            log.info("Also loading %d products of other vaults already downloaded, for links", len(extra))
+        load |= extra
+    sources = [s for s in sources if s.product in load]
 
     if args.cmd == "status":
         print(f"upstream {config.repo} @ {up.commit()[:12]} ({up.commit_date()})")
@@ -141,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         builder = Builder(vcfg, out, Organiser(vcfg, taxonomy))
         builder.add_pages([p for p in pages if p.product in vcfg.products])
         if vault_id is not None:
-            builder.foreign = _foreign_targets(config, vault_id, pages)
+            builder.foreign = _foreign_targets(config, vault_id, pages, args.vaults_dir)
             _link_section(builder, config, vcfg, sources)
         trees = adapter.nav(vsources, builder.index)
         stats = builder.write(vsources, trees, redirects, up.commit(), up.commit_date(), adapter=adapter)
@@ -174,16 +187,33 @@ def _copy_template(template: Path, out: Path) -> None:
         dest.write_bytes(src.read_bytes())
 
 
-def _foreign_targets(config: BrainConfig, vault_id: str, pages) -> dict[str, Target]:
-    """Pages that live only in other vaults, as link targets that open those vaults."""
+def _foreign_targets(config: BrainConfig, vault_id: str, pages, vaults_dir: Path) -> dict[str, Target]:
+    """Pages that live only in other vaults, as link targets that open those vaults: from the
+    pages loaded in this run, else from the other vault's last build (its _meta/index.jsonl)."""
     own = set(config.vaults[vault_id].products)
     home: dict[str, str] = {}
     for vid, v in config.vaults.items():
         if vid != vault_id:
             for slug in v.products:
                 home.setdefault(slug, v.folder)
-    return {p.url: Target(p.note, p.doc.headings, vault=home[p.product])
-            for p in pages if p.product not in own and p.product in home}
+    out = {p.url: Target(p.note, p.doc.headings, vault=home[p.product])
+           for p in pages if p.product not in own and p.product in home}
+    loaded = {p.product for p in pages}
+    for folder in dict.fromkeys(home.values()):
+        index = vaults_dir / folder / "_meta" / "index.jsonl"
+        if not index.is_file():
+            continue
+        for line in index.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            product = row.get("product")
+            if product in own or product in loaded or home.get(product) != folder:
+                continue
+            path = urlsplit(row.get("url", "")).path.rstrip("/") or "/"
+            out.setdefault(path, Target(row["note"].removesuffix(".md"), {}, vault=folder))
+    return out
 
 
 def _link_section(builder: Builder, config: BrainConfig, vcfg: BrainConfig, sources) -> None:
