@@ -70,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
             log.error("Unknown product(s): %s. Known: %s", ", ".join(sorted(unknown)), ", ".join(sorted(config.products)))
             return 2
     offline = args.offline or args.cmd == "build"
-    up = GitUpstream(args.cache / config.name / "upstream", config.repo, config.ref)
+    clone = (config.root / config.clone_dir) if config.clone_dir else args.cache / config.name / "upstream"
+    up = GitUpstream(clone, config.repo, config.ref)
     up.ensure_clone(offline=offline)
     adapter = get_adapter(config.adapter)(config, up, args.cache / config.name, offline=offline)
     sources = adapter.resolve(config.enabled_products(only))
@@ -80,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(adapter.status_lines(sources)))
         extra = adapter.unknown_sources()
         if extra:
-            print(f"upstream folders not in {args.config.name}: " + ", ".join(extra))
+            print(f"upstream folders not in {config.path.name}: " + ", ".join(extra))
         return 0
 
     started = time.time()
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Upstream cache ready at %s (%s)", up.dir, up.commit()[:12])
         return 0
     for name in adapter.unknown_sources():
-        log.debug("Upstream folder %s is not in %s", name, args.config.name)
+        log.debug("Upstream folder %s is not in %s", name, config.path.name)
 
     adapter.prepare(sources)
     pages = adapter.load(sources)
@@ -98,8 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     builder = Builder(config, args.out, organiser)
     builder.add_pages(pages)
     trees = adapter.nav(sources, builder.index)
-    builder.warnings += adapter.warnings
-    stats = builder.write(sources, trees, adapter.redirects(sources), up.commit(), up.commit_date())
+    stats = builder.write(sources, trees, adapter.redirects(sources), up.commit(), up.commit_date(), adapter=adapter)
     removed = builder.cleanup({s.product for s in sources} if only else None)
     log.info("Wrote %d notes and %d navigation hubs (%d files touched, %d stale removed) in %.0fs",
              stats["notes"], stats["hubs"], len(builder.written), removed, time.time() - started)

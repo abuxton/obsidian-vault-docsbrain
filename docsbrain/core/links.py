@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -74,7 +75,12 @@ class Target:
 
 class Linker:
     def __init__(self, index: dict[str, Target], redirects: dict[str, str], site: str,
-                 internal_prefixes: tuple[str, ...] = ("/",)):
+                 internal_prefixes: tuple[str, ...] = ("/",),
+                 normalise: Callable[[str], str | None] | None = None,
+                 is_internal: Callable[[str], bool] | None = None):
+        """``normalise`` (from the adapter) rewrites a site path before lookup, or returns None to
+        keep the link external (for example a link pinned to an older version). ``is_internal``
+        says whether an unresolved path counts as a missing docs page in the build report."""
         self.index = index
         # keys ending in "/*" are prefix rules: "/old/*" -> "/new" maps /old/x to /new/x
         self.redirects = {k: v for k, v in redirects.items() if not k.endswith("/*")}
@@ -84,6 +90,8 @@ class Linker:
         self.hosts = site_hosts(site)
         # site paths that count as docs pages for the "unresolved" report
         self.internal_prefixes = internal_prefixes
+        self.normalise = normalise
+        self.is_internal = is_internal or (lambda path: path.startswith(self.internal_prefixes))
         self.stats = {"wikilinks": 0, "external": 0, "unresolved_internal": 0}
         self.unresolved: dict[str, int] = {}
 
@@ -124,17 +132,21 @@ class Linker:
         return self.site + quote(path, safe="/-_.~%#?=&")
 
     # -- rewriting -------------------------------------------------------
-    def rewrite_links(self, body: str, page_url: str, self_target: Target | None) -> str:
+    def rewrite_links(self, body: str, page_url: str, self_target: Target | None,
+                      normalise: Callable[[str], str | None] | None = None) -> str:
+        """Rewrite every link outside fenced code. ``normalise`` overrides the linker's own."""
         out, fenced = [], False
+        norm = normalise or self.normalise
         for line in body.split("\n"):
             if FENCE_RE.match(line):
                 fenced = not fenced
                 out.append(line)
                 continue
-            out.append(line if fenced else self._rewrite_line(line, page_url, self_target))
+            out.append(line if fenced else self._rewrite_line(line, page_url, self_target, norm))
         return "\n".join(out)
 
-    def _rewrite_line(self, line: str, page_url: str, self_target: Target | None) -> str:
+    def _rewrite_line(self, line: str, page_url: str, self_target: Target | None,
+                      normalise: Callable[[str], str | None] | None = None) -> str:
         in_table = line.lstrip().startswith("|")
 
         def repl(m: re.Match) -> str:
@@ -147,10 +159,14 @@ class Linker:
                 return m.group(0)
             path, _, anchor = spath.partition("#")
             path = path.split("?")[0]
-            target = self.resolve_path(path)
+            lookup = normalise(path) if normalise else path
+            if lookup is not None and lookup != path:
+                path = lookup
+                spath = path + (f"#{anchor}" if anchor else "")
+            target = self.resolve_path(lookup) if lookup is not None else None
             if target is None:
                 self.stats["external"] += 1
-                if path.startswith(self.internal_prefixes):
+                if self.is_internal(path):
                     self.stats["unresolved_internal"] += 1
                     key = path.rstrip("/") or "/"
                     self.unresolved[key] = self.unresolved.get(key, 0) + 1

@@ -55,6 +55,25 @@ class Adapter(ABC):
     def redirects(self, sources: list[Source]) -> dict[str, str]:
         return {}
 
+    # -- optional hooks while the core writes the brain -----------------------
+    def link_options(self) -> dict:
+        """Extra ``Linker`` arguments: ``normalise`` (site path -> lookup path, or None to keep
+        the link external) and ``is_internal`` (counts a missing page in the build report)."""
+        return {}
+
+    def before_notes(self, builder, linker) -> None:
+        """Called once links can be resolved, before any page note is written. May add
+        ``doc.meta``, ``doc.tags`` or ``doc.related`` to pages."""
+
+    def on_note(self, page: Page, body: str) -> str:
+        """Called with each page's linked body before its note is written; returns the body."""
+        return body
+
+    def after_notes(self, builder, linker) -> None:
+        """Called after page notes, before hubs and Home. May write extra notes
+        (``builder.write_note``, ``builder.hub_page``) and add lines to
+        ``builder.product_sections[slug]`` and ``builder.home_sections[heading]``."""
+
     def unknown_sources(self) -> list[str]:
         """Upstream folders the config does not mention (for `status`)."""
         return []
