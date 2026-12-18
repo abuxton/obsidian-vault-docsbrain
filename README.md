@@ -8,12 +8,13 @@ tagged and coloured by product, type and edition. A machine-readable index
 (`_meta/index.jsonl`) and an agent guide come with every vault.
 
 This repository holds only the toolkit. Each brain lives in its own repository,
-which holds its config and depends on this package:
+which holds its config and depends on this package. Adapters read these kinds
+of docs source:
 
-| Brain | Docs source | Adapter |
+| Docs source format | Example upstream | Adapter |
 | --- | --- | --- |
-| [obsidian-vault-mongodb](https://github.com/abuxton/obsidian-vault-mongodb) | [mongodb/docs](https://github.com/mongodb/docs) (Snooty RST) | `snooty` |
-| [obsidian-vault-hashicorp](https://github.com/abuxton/obsidian-vault-hashicorp) | [hashicorp/web-unified-docs](https://github.com/hashicorp/web-unified-docs) (MDX) | `mdx` |
+| Snooty RST | [mongodb/docs](https://github.com/mongodb/docs) | `snooty` |
+| MDX | [hashicorp/web-unified-docs](https://github.com/hashicorp/web-unified-docs) | `mdx` |
 
 ## How it works
 

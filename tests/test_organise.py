@@ -3,7 +3,7 @@ from pathlib import Path
 from docsbrain.core.config import load_config
 from docsbrain.core.organise import Organiser, classify, lighten, load_taxonomy
 
-ROOT = Path(__file__).resolve().parent / "fixtures"  # an example brain (the MongoDB one)
+ROOT = Path(__file__).resolve().parent / "fixtures"  # an example brain config
 
 
 def test_repo_config_and_taxonomy_load():
