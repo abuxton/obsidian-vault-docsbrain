@@ -187,8 +187,6 @@ class Builder:
         editions = extra["edition"]
         section = page.slug.split("/", 1)[0] if page.slug else ""
         tags = [f"product/{product.slug}", f"type/{extra['type']}", *(f"edition/{e}" for e in editions)]
-        if section:
-            tags.append(f"section/{product.slug}/{_tag(section)}")
         about = extra.get("about")
         if about:
             tags.append(f"{about[0]}/{about[1]}")
@@ -581,10 +579,6 @@ def _tree_urls(items: list[NavItem]):
         if item.url and item.url.startswith("/"):
             yield item.url.rstrip("/")
         yield from _tree_urls(item.children)
-
-
-def _tag(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_/-]+", "-", text).strip("-") or "x"
 
 
 def _repo_url(repo: str) -> str:
