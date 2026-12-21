@@ -44,7 +44,7 @@ A brain repository has `config/brain.yaml` (plus an optional taxonomy) and a
 Makefile, and adds docsbrain as a dependency:
 
 ```sh
-uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.4.0"
+uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.5.0"
 uv run docsbrain status
 uv run docsbrain sync          # fetch upstream and build brain/
 uv run docsbrain open          # explains only; add -y to register the vault in Obsidian
@@ -86,6 +86,23 @@ links to. Products of other vaults are loaded as well when an earlier full sync
 already downloaded them, so rebuilding one vault keeps every link; otherwise
 links into the other vaults' docs stay plain text.
 
+### A hub vault over the vaults
+
+With `vaults:`, `hub:` adds one more small vault: a Home note and one note per
+vault, each with its first product's image and a link that opens that vault.
+With a graph plugin such as Extended Graph its graph is one logo per vault;
+`related:` in the taxonomy links the notes, and every vault's Home links back
+to the hub.
+
+```yaml
+hub:
+  title: Docs hub
+  folder: docs-hub                # vaults/docs-hub/
+```
+
+Every full build rewrites it; `docsbrain open --vault hub` opens it. A plugin
+with `hub_only: true` is installed only into the hub.
+
 ### Product images and graph plugins
 
 Product hubs can carry a logo that graph plugins such as
@@ -105,8 +122,8 @@ obsidian:
       settings:                   # written to data.json only when the vault has none
         imageProperties: [image]
 products:
-  vault:
-    image: Logos/Vault-LogoMark.svg   # a file in the archive, an https URL or a repo path
+  alpha:
+    image: Logos/Alpha-LogoMark.svg   # a file in the archive, an https URL or a repo path
 ```
 
 Images are copied unchanged; a missing image is a build warning, not an error.

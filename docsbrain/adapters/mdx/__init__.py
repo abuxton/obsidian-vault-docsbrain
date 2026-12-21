@@ -269,11 +269,18 @@ class MdxAdapter(Adapter):
         return {"normalise": self._normalise, "is_internal": is_internal}
 
     # -- write hooks -------------------------------------------------------------
+    def _guides_for(self, builder) -> list:
+        """Study guides of the products in the vault being built (all of them in a single vault)."""
+        if builder.config.vault is None:
+            return self.guides
+        return [g for g in self.guides if g.product in builder.config.products]
+
     def before_notes(self, builder, linker) -> None:
         """Link the study guides and tell the docs notes which guides cite them."""
-        for g in self.guides:
+        guides = self._guides_for(builder)
+        for g in guides:
             builder.targets[g.url] = Target(g.note, {})
-        for g in self.guides:
+        for g in guides:
             body = linker.rewrite_links(g.markdown, g.url, builder.targets[g.url],
                                         normalise=lambda p: self._normalise(p, follow_old_versions=True))
             self.guide_bodies[g.url] = body
@@ -326,13 +333,14 @@ class MdxAdapter(Adapter):
     def after_notes(self, builder, linker) -> None:
         heading = builder.org.tax.home_heading
         built = {p.product for p in builder.pages}
-        if self.guides:
-            self._write_guides(builder)
+        guides = self._guides_for(builder)
+        if guides:
+            self._write_guides(builder, guides)
             builder.home_sections[heading].append(
                 f"- {wikilink(builder.all_hub('Certifications'), 'Certification study guides')} "
-                f"({len(self.guides)} guides)")
+                f"({len(guides)} guides)")
             for slug in built:
-                mine = [g for g in self.guides if g.product == slug]
+                mine = [g for g in guides if g.product == slug]
                 if mine:
                     builder.product_sections[slug] += ["\n## Certification study guides\n"] + [
                         f"- {wikilink(g.note, g.title)} ({g.certification_title})" for g in mine]
@@ -342,9 +350,9 @@ class MdxAdapter(Adapter):
                 f"- {wikilink(builder.all_hub('Learning guides'), 'Learning guides (tutorials)')} "
                 f"({len(self.tutorials)} tutorials linked from the docs)")
 
-    def _write_guides(self, builder) -> None:
-        products = self.config.products
-        for g in self.guides:
+    def _write_guides(self, builder, guides: list) -> None:
+        products = builder.config.products
+        for g in guides:
             body = self.guide_bodies[g.url]
             cited = sorted({m for m in WIKILINK_TARGET_RE.findall(body) if m != g.note})
             fm = {
@@ -375,7 +383,7 @@ class MdxAdapter(Adapter):
                   "Each guide links its resources to docs notes; those notes list the guides in their "
                   "`study_guides` property. Back to [[Home]]."), ""]
         by_cert = defaultdict(list)
-        for g in self.guides:
+        for g in guides:
             by_cert[(g.certification, g.certification_title)].append(g)
         for (_slug, title), group in by_cert.items():
             lines.append(f"\n## {title}\n")

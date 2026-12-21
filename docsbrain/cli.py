@@ -81,7 +81,10 @@ def main(argv: list[str] | None = None) -> int:
         out, cmd, sync, raw = args.out, "make open", "make sync", "uv run docsbrain open"
         if args.config.is_file():
             config = load_config(args.config)
-            if config.vaults:
+            if config.hub and args.vault == "hub":
+                out = args.vaults_dir / config.hub.folder
+                cmd, sync, raw = "make open-hub", "make sync", "uv run docsbrain open --vault hub"
+            elif config.vaults:
                 if args.vault not in config.vaults:
                     log.error("Pick a vault to open: %s", ", ".join(f"--vault {v}" for v in config.vaults))
                     return 2
@@ -91,24 +94,36 @@ def main(argv: list[str] | None = None) -> int:
         if not args.yes:
             print(explain(out, restart=args.restart, cmd=cmd, sync=sync, raw=raw))
             return 0
-        return open_vault(out, restart=args.restart, cmd=cmd, sync=sync)
+        others = []
+        if args.config.is_file() and config.vaults:  # register every vault so cross-vault links work
+            others = [args.vaults_dir / v.folder for v in config.vaults.values()]
+            if config.hub:
+                others.append(args.vaults_dir / config.hub.folder)
+            others = [o for o in others if o != out]
+        return open_vault(out, restart=args.restart, cmd=cmd, sync=sync, others=others)
     if args.cmd == "plugins":
         from .core.plugins import explain as explain_plugins
         from .core.plugins import install
 
         config = load_config(args.config)
-        if config.vaults:
-            ids = [args.vault] if args.vault else list(config.vaults)
-            outs = [args.vaults_dir / config.vaults[v].folder for v in ids if v in config.vaults]
-        else:
-            outs = [args.out]
         if not config.plugins:
             print(f"{config.path.name} suggests no community plugins (obsidian.plugins).")
             return 0
+        hub_dir = args.vaults_dir / config.hub.folder if config.hub else None
+        if config.vaults:
+            ids = [args.vault] if args.vault else list(config.vaults)
+            outs = [args.vaults_dir / config.vaults[v].folder for v in ids if v in config.vaults]
+            if hub_dir and (not args.vault or args.vault == "hub"):
+                outs = ([] if args.vault == "hub" else outs) + [hub_dir]
+        else:
+            outs = [args.out]
+        targets = [(out, [p for p in config.plugins if not (p.hub_only and hub_dir and out != hub_dir)])
+                   for out in outs]
+        targets = [(out, plugins) for out, plugins in targets if plugins]
         if not args.yes:
-            print(explain_plugins(config.plugins, outs))
+            print("\n\n".join(explain_plugins(plugins, [out]) for out, plugins in targets))
             return 0
-        return max(install(config.plugins, out) for out in outs)
+        return max((install(plugins, out) for out, plugins in targets), default=0)
 
     config = load_config(args.config)
     if args.vault and args.vault not in config.vaults:
@@ -199,6 +214,12 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Links: %s", stats["links"])
         if builder.warnings:
             log.warning("%d warnings; see %s", len(builder.warnings), out / "_meta" / "build-report.md")
+    if config.hub and not args.vault and not only:
+        from .core.hub import write_hub
+
+        hub_out = args.vaults_dir / config.hub.folder
+        files = write_hub(config, hub_out, taxonomy, images)
+        log.info("Hub vault -> %s (%d files)", hub_out, len(files))
     return 0
 
 
@@ -260,6 +281,8 @@ def _link_section(builder: Builder, config: BrainConfig, vcfg: BrainConfig, sour
     if lines:
         builder.home_sections[vcfg.vault.links_heading] += lines
     others = [v for v in config.vaults.values() if v.id != vcfg.vault.id]
+    if config.hub:
+        builder.home_sections["Other vaults"].append(f"- [{config.hub.title}]({obsidian_link(config.hub.folder, 'Home')})")
     if others:
         builder.home_sections["Other vaults"] += [f"- [{v.title}]({obsidian_link(v.folder, 'Home')})" for v in others]
 
