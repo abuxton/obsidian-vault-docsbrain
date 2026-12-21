@@ -20,7 +20,7 @@ of docs source:
 | Docs source format | Example upstream | Adapter |
 | --- | --- | --- |
 | Snooty RST | [mongodb/docs](https://github.com/mongodb/docs) | `snooty` |
-| MDX | [hashicorp/web-unified-docs](https://github.com/hashicorp/web-unified-docs) | `mdx` |
+| MDX | a repository with `content/<source>/` folders, `*-nav-data.json` and `redirects.jsonc` | `mdx` |
 
 ## How it works
 
