@@ -113,6 +113,7 @@ class Hub:
     title: str
     folder: str
     description: str = ""
+    graph: dict | None = None  # graph.json settings for the hub (default: obsidian.graph)
 
 
 @dataclass
@@ -139,6 +140,7 @@ class BrainConfig:
     template: Path | None = None  # hand-written files copied into every vault (obsidian.template)
     images: Images | None = None  # product images (obsidian.images)
     plugins: list[Plugin] = field(default_factory=list)  # suggested community plugins (obsidian.plugins)
+    graph: dict = field(default_factory=dict)  # Obsidian graph.json settings, e.g. forces (obsidian.graph)
     hub: Hub | None = None  # top-level vault linking the vaults (hub:)
 
     @property
@@ -227,7 +229,8 @@ def load_config(path: Path | None = None) -> BrainConfig:
         h = raw["hub"]
         if not vaults:
             raise ValueError("hub: needs vaults: to link to")
-        hub = Hub(h.get("title", "Hub"), h.get("folder", "hub"), h.get("description", ""))
+        hub = Hub(h.get("title", "Hub"), h.get("folder", "hub"), h.get("description", ""),
+                  dict(h["graph"]) if h.get("graph") is not None else None)
     return BrainConfig(
         path=path.resolve(),
         name=brain.get("name", "docsbrain"),
@@ -248,6 +251,7 @@ def load_config(path: Path | None = None) -> BrainConfig:
         vaults=vaults,
         max_code_line=int(notes.get("max_code_line", 1000)),
         template=(path.parent.parent / obs["template"]).resolve() if obs.get("template") else None,
+        graph=dict(obs.get("graph") or {}),
         images=images,
         plugins=plugins,
         hub=hub,

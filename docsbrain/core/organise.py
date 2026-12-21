@@ -186,8 +186,12 @@ class Organiser:
         return out
 
     # -- obsidian config --------------------------------------------------
-    def write_obsidian(self, out: Path) -> list[str]:
-        """Merge colour settings into .obsidian; returns files written (vault-relative)."""
+    def write_obsidian(self, out: Path, graph_settings: dict | None = None) -> list[str]:
+        """Merge colour settings into .obsidian; returns files written (vault-relative).
+
+        ``graph_settings`` (default: ``obsidian.graph`` in brain.yaml) are Obsidian graph.json
+        keys such as forces and sizes. They are applied when they differ from what the last build
+        applied, so changes made in Obsidian stick until the brain's settings change."""
         name = self.config.name
         cfg = out / ".obsidian"
         cfg.mkdir(parents=True, exist_ok=True)
@@ -210,7 +214,13 @@ class Organiser:
         if state.get("graphDefaultsVersion", 0) < GRAPH_DEFAULTS_VERSION:
             graph.update(GRAPH_DEFAULTS)
             state["graphDefaultsVersion"] = GRAPH_DEFAULTS_VERSION
-            state_path.write_text(json.dumps(state, indent=2) + "\n")
+        wanted = self.config.graph if graph_settings is None else graph_settings
+        if wanted:
+            key = json.dumps(wanted, sort_keys=True)
+            if state.get("graphSettings") != key:
+                graph.update(wanted)
+                state["graphSettings"] = key
+        state_path.write_text(json.dumps(state, indent=2) + "\n")
         written.append(f".obsidian/{name}.json")
         graph_path.write_text(json.dumps(graph, indent=2) + "\n")
         written.append(".obsidian/graph.json")

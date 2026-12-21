@@ -71,3 +71,33 @@ def test_hub_writes_one_logo_note_per_vault(config, tmp_path):
     (out / ".obsidian" / "graph.json").write_text(json.dumps(graph))
     write_hub(config, out, load_taxonomy(config.taxonomy_path), images)
     assert json.loads((out / ".obsidian" / "graph.json").read_text())["showTags"] is True
+
+
+def test_graph_settings_apply_when_changed(tmp_path):
+    from docsbrain.core.organise import Organiser
+
+    (tmp_path / "config").mkdir()
+    cfg_path = tmp_path / "config" / "brain.yaml"
+    (tmp_path / "config" / "taxonomy.yaml").write_text(TAXONOMY)
+    cfg_path.write_text(CONFIG.replace("  images: {folder: _assets/logos}\n",
+                                       "  images: {folder: _assets/logos}\n  graph: {repelStrength: 18}\n")
+                        + "  graph: {nodeSizeMultiplier: 2}\n")
+    config = load_config(cfg_path)
+    assert config.graph == {"repelStrength": 18} and config.hub.graph == {"nodeSizeMultiplier": 2}
+    tax = load_taxonomy(config.taxonomy_path)
+    out = tmp_path / "v"
+    graph_file = out / ".obsidian" / "graph.json"
+    Organiser(config, tax).write_obsidian(out)
+    assert json.loads(graph_file.read_text())["repelStrength"] == 18
+    g = json.loads(graph_file.read_text())
+    g["repelStrength"] = 5  # changed in Obsidian: kept while the brain's settings stay the same
+    graph_file.write_text(json.dumps(g))
+    Organiser(config, tax).write_obsidian(out)
+    assert json.loads(graph_file.read_text())["repelStrength"] == 5
+    config.graph = {"repelStrength": 25}
+    Organiser(config, tax).write_obsidian(out)
+    assert json.loads(graph_file.read_text())["repelStrength"] == 25
+    hub = tmp_path / "hub"
+    write_hub(config, hub, tax, {})
+    hg = json.loads((hub / ".obsidian" / "graph.json").read_text())
+    assert hg["nodeSizeMultiplier"] == 2 and hg["showTags"] is False and "repelStrength" not in hg

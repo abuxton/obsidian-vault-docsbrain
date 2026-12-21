@@ -1,6 +1,6 @@
 [project]
 name = "docsbrain"
-version = "0.6.0"
+version = "0.7.0"
 description = "Build an Obsidian vault (a reusable 'brain' for people and agents) from a docs source repository"
 readme = "README.md"
 license = "MIT"
