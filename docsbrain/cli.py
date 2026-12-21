@@ -7,6 +7,8 @@
     docsbrain status            # show what would be imported
     docsbrain open              # explain how brain/ would be opened in Obsidian
     docsbrain open -y           # register brain/ with Obsidian and open it
+    docsbrain plugins           # explain which community plugins the brain suggests
+    docsbrain plugins -y        # install them into the vault
 
 A brain whose config lists ``vaults:`` builds one Obsidian vault per entry into
 ``vaults/<folder>/``; ``--vault NAME`` limits a command to one of them.
@@ -23,6 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .adapters import get_adapter
+from .core import images as product_images
 from .core.build import Builder
 from .core.config import CONFIG_NAME, BrainConfig, find_root, load_config
 from .core.links import Target, obsidian_link
@@ -59,6 +62,13 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     op.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
     op.add_argument("--restart", action="store_true", help="quit a running Obsidian first (macOS)")
     op.add_argument("-v", "--verbose", action="store_true")
+    pp = sub.add_parser("plugins", help="install the community plugins the brain suggests (explains only; add -y)")
+    pp.add_argument("-y", "--yes", action="store_true", help="really download and enable the plugins in the vault")
+    pp.add_argument("-o", "--out", type=Path, default=root / "brain", help="Obsidian vault folder")
+    pp.add_argument("-c", "--config", type=Path, default=root / CONFIG_NAME, help="brain config (YAML)")
+    pp.add_argument("--vault", default="", help="which vault, when the config lists vaults (default: all)")
+    pp.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
+    pp.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args(argv)
 
 
@@ -82,6 +92,23 @@ def main(argv: list[str] | None = None) -> int:
             print(explain(out, restart=args.restart, cmd=cmd, sync=sync, raw=raw))
             return 0
         return open_vault(out, restart=args.restart, cmd=cmd, sync=sync)
+    if args.cmd == "plugins":
+        from .core.plugins import explain as explain_plugins
+        from .core.plugins import install
+
+        config = load_config(args.config)
+        if config.vaults:
+            ids = [args.vault] if args.vault else list(config.vaults)
+            outs = [args.vaults_dir / config.vaults[v].folder for v in ids if v in config.vaults]
+        else:
+            outs = [args.out]
+        if not config.plugins:
+            print(f"{config.path.name} suggests no community plugins (obsidian.plugins).")
+            return 0
+        if not args.yes:
+            print(explain_plugins(config.plugins, outs))
+            return 0
+        return max(install(config.plugins, out) for out in outs)
 
     config = load_config(args.config)
     if args.vault and args.vault not in config.vaults:
@@ -141,6 +168,8 @@ def main(argv: list[str] | None = None) -> int:
     adapter.finish(pages)
     redirects = adapter.redirects(loaded)
     taxonomy = load_taxonomy(config.taxonomy_path)
+    image_warnings: list[str] = []
+    images = product_images.collect(config, args.cache / config.name / "images", offline, image_warnings)
     for vault_id in vault_ids:
         if vault_id is None:
             out, vcfg, vsources = args.out, config, loaded
@@ -156,7 +185,11 @@ def main(argv: list[str] | None = None) -> int:
         if vault_id is not None:
             builder.foreign = _foreign_targets(config, vault_id, pages, args.vaults_dir)
             _link_section(builder, config, vcfg, sources)
+        vimages = {s: v for s, v in images.items() if s in vcfg.products}
+        builder.images = {s: rel for s, (rel, _) in vimages.items()}
+        builder.warnings += image_warnings
         trees = adapter.nav(vsources, builder.index)
+        builder.written += product_images.write(out, vimages)
         stats = builder.write(vsources, trees, redirects, up.commit(), up.commit_date(), adapter=adapter)
         if config.template:
             _copy_template(config.template, out)

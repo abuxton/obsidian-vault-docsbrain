@@ -34,6 +34,7 @@ class Product:
     group: str = ""
     color: str = ""
     enabled: bool = True
+    image: str = ""  # graph image for the product hub (see Images)
     options: dict = field(default_factory=dict)  # adapter-specific settings
 
 
@@ -52,6 +53,34 @@ class License:
     url: str = ""
     holder: str = ""
     notice: str = ""
+
+
+@dataclass
+class Images:
+    """Product images (logos) shown on product hubs and, with a graph plugin such as Extended
+    Graph, as the hub's node in the graph (``obsidian.images`` in brain.yaml).
+
+    A product's ``image`` names a file inside ``archive`` when one is set (a ZIP: an https URL
+    downloaded once into the cache, or a path relative to the brain repository), otherwise an https URL or a path relative to the brain repository.
+    Images are copied into ``folder`` in the vault and the hub gets ``property: [[file]]``.
+    """
+
+    property: str = "image"
+    folder: str = "_assets/images"
+    archive: str = ""
+
+
+@dataclass
+class Plugin:
+    """An Obsidian community plugin the vault suggests (``obsidian.plugins`` in brain.yaml).
+    ``docsbrain plugins -y`` downloads it from the GitHub release and writes ``settings`` to
+    its data.json when the vault has none yet."""
+
+    id: str
+    repo: str  # GitHub owner/name
+    version: str = ""  # release tag; empty: latest
+    settings: dict = field(default_factory=dict)
+    description: str = ""
 
 
 @dataclass
@@ -96,6 +125,8 @@ class BrainConfig:
     vault: Vault | None = None  # set on the per-vault view from for_vault()
     max_code_line: int = 1000  # longer lines inside code blocks are cut (0: never)
     template: Path | None = None  # hand-written files copied into every vault (obsidian.template)
+    images: Images | None = None  # product images (obsidian.images)
+    plugins: list[Plugin] = field(default_factory=list)  # suggested community plugins (obsidian.plugins)
 
     @property
     def root(self) -> Path:
@@ -133,7 +164,7 @@ def load_config(path: Path | None = None) -> BrainConfig:
     products: dict[str, Product] = {}
     for slug, p in (raw.get("products") or {}).items():
         p = p or {}
-        known = {"title", "description", "group", "color", "enabled"}
+        known = {"title", "description", "group", "color", "enabled", "image"}
         products[slug] = Product(
             slug=slug,
             title=p.get("title", slug),
@@ -141,6 +172,7 @@ def load_config(path: Path | None = None) -> BrainConfig:
             group=p.get("group", ""),
             color=p.get("color", ""),
             enabled=bool(p.get("enabled", True)),
+            image=str(p.get("image", "") or ""),
             options={k: v for k, v in p.items() if k not in known},
         )
     groups = []
@@ -165,6 +197,18 @@ def load_config(path: Path | None = None) -> BrainConfig:
     notes = raw.get("notes", {}) or {}
     obs = raw.get("obsidian", {}) or {}
     tax = brain.get("taxonomy")
+    images = None
+    if obs.get("images") is not None:
+        im = obs.get("images") or {}
+        images = Images(im.get("property", "image"), str(im.get("folder", "_assets/images")).strip("/"),
+                        im.get("archive", ""))
+    plugins = []
+    for pid, pl in (obs.get("plugins") or {}).items():
+        pl = pl or {}
+        if not pl.get("repo"):
+            raise ValueError(f"plugin {pid!r} needs repo: owner/name")
+        plugins.append(Plugin(pid, pl["repo"], str(pl.get("version", "") or ""), dict(pl.get("settings") or {}),
+                              pl.get("description", "")))
     return BrainConfig(
         path=path.resolve(),
         name=brain.get("name", "docsbrain"),
@@ -185,4 +229,6 @@ def load_config(path: Path | None = None) -> BrainConfig:
         vaults=vaults,
         max_code_line=int(notes.get("max_code_line", 1000)),
         template=(path.parent.parent / obs["template"]).resolve() if obs.get("template") else None,
+        images=images,
+        plugins=plugins,
     )
