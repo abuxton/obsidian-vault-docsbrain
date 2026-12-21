@@ -76,3 +76,21 @@ def test_next_step_names_the_vault_command(monkeypatch):
     assert "    make open-atlas Y=1 RESTART=1" in steps and steps[-1].strip() == "make open-atlas Y=1"
     assert "make sync VAULT=atlas" in "\n".join(obsidian.next_step(False, True, False, False, "make open-atlas",
                                                                    "make sync VAULT=atlas"))
+
+
+def test_restart_quits_obsidian_even_when_registered(tmp_path: Path, monkeypatch):
+    vault = tmp_path / "brain"
+    vault.mkdir()
+    (vault / "Home.md").write_text("# Home")
+    calls = []
+    monkeypatch.setattr(obsidian, "is_installed", lambda: True)
+    monkeypatch.setattr(obsidian, "find_config", lambda: tmp_path / "obsidian.json")
+    monkeypatch.setattr(obsidian, "registered", lambda config, v: True)
+    monkeypatch.setattr(obsidian, "is_running", lambda: True)
+    monkeypatch.setattr(obsidian, "quit_obsidian", lambda: calls.append("quit") or True)
+    monkeypatch.setattr(obsidian, "launch", lambda uri: calls.append("launch"))
+    assert obsidian.open_vault(vault) == 0
+    assert calls == ["launch"]
+    calls.clear()
+    assert obsidian.open_vault(vault, restart=True) == 0
+    assert calls == ["quit", "launch"]

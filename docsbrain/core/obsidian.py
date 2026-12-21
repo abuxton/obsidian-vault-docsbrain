@@ -212,11 +212,11 @@ def explain(vault: Path, restart: bool = False, cmd: str = "make open", sync: st
         "Nothing has been changed. When you confirm, this command will:",
     ]
     step = 1
+    if running and (restart or not known):
+        lines.append(f"  {step}. Quit Obsidian (only with RESTART=1, macOS), because Obsidian only reads its"
+                     " vault list and settings when it starts.")
+        step += 1
     if not known:
-        if running:
-            lines.append(f"  {step}. Quit Obsidian (only with RESTART=1, macOS), because Obsidian only reads its"
-                         " vault list when it starts.")
-            step += 1
         lines.append(f"  {step}. Add {target} to Obsidian's vault list in")
         lines.append(f"     {config} (your other vaults and settings are kept).")
         step += 1
@@ -250,15 +250,18 @@ def open_vault(vault: Path, restart: bool = False, cmd: str = "make open", sync:
     config = find_config()
     uri = open_uri(vault)
     extra = [o for o in (others or []) if (o / "Home.md").exists() and not registered(config, o)]
-    if not registered(config, vault) or extra:
-        if is_running():
-            if not restart:
-                log.error("\n".join(next_step(True, True, False, True, cmd, sync)))
-                return 4
-            log.info("Quitting Obsidian so it picks up the new vault")
-            if not quit_obsidian():
-                log.error("Could not quit Obsidian. Quit it yourself (Cmd+Q), then run:\n    %s Y=1", cmd)
-                return 4
+    new = not registered(config, vault) or bool(extra)
+    # With restart, quit a running Obsidian even when nothing is new: an open graph view
+    # writes its old settings back over the ones a build just wrote.
+    if (new or restart) and is_running():
+        if not restart:
+            log.error("\n".join(next_step(True, True, False, True, cmd, sync)))
+            return 4
+        log.info("Quitting Obsidian so it reloads the vaults and their settings")
+        if not quit_obsidian():
+            log.error("Could not quit Obsidian. Quit it yourself (Cmd+Q), then run:\n    %s Y=1", cmd)
+            return 4
+    if new:
         for v in [vault, *extra]:
             if register(config, v):
                 log.info("Registered %s as an Obsidian vault (%s)", v.resolve(), config)
