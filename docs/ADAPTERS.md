@@ -67,6 +67,22 @@ Optional hooks while the core writes the brain:
 - **Paths.** `upstream.clone_dir` keeps the upstream clone somewhere other than
   `.cache/<name>/upstream`.
 
+## `snooty` options
+
+```yaml
+adapter:
+  name: snooty
+  options:
+    rstspec:
+      url: https://example.com/rstspec.toml   # the dialect's role definitions; cached, never committed
+      links:                                  # link roles to use when the file is missing or lacks them
+        manual: ['https://docs.example.com/manual%s', true]   # [template, trailing slash]
+        issue: 'https://issues.example.com/%s'
+```
+
+Without `rstspec.url` only the built-in object roles and the `github` and
+`wikipedia` link roles are known.
+
 ## `mdx` options
 
 ```yaml

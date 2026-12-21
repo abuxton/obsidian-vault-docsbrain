@@ -29,7 +29,7 @@ from ...core.model import Doc, NavItem, NavTree, Page, Source
 from ...core.upstream import git
 from ..base import Adapter
 from . import rst
-from .rstspec import fetch_rstspec, load_rstspec
+from .rstspec import fetch_rstspec, load_rstspec, parse_links
 from .toc import TocNode, load_toc, version_allowed
 
 log = logging.getLogger(__name__)
@@ -176,7 +176,9 @@ class SnootyAdapter(Adapter):
 
     # -- prepare ---------------------------------------------------------------
     def prepare(self, sources: list[Source]) -> None:
-        self.spec = load_rstspec(fetch_rstspec(self.cache_dir, self.offline))
+        opts = self.config.adapter_options.get("rstspec") or {}
+        self.spec = load_rstspec(fetch_rstspec(self.cache_dir, self.offline, opts.get("url")),
+                                 parse_links(opts.get("links")))
         raw_base = self.config.raw_base.format(ref=self.config.ref)
         for s in sources:
             toml_path = s.root / "snooty.toml"
