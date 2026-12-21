@@ -44,7 +44,7 @@ A brain repository has `config/brain.yaml` (plus an optional taxonomy) and a
 Makefile, and adds docsbrain as a dependency:
 
 ```sh
-uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.3.0"
+uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.4.0"
 uv run docsbrain status
 uv run docsbrain sync          # fetch upstream and build brain/
 uv run docsbrain open          # explains only; add -y to register the vault in Obsidian
@@ -85,6 +85,34 @@ With `--vault`, `sync` downloads only that vault's products and the products it
 links to. Products of other vaults are loaded as well when an earlier full sync
 already downloaded them, so rebuilding one vault keeps every link; otherwise
 links into the other vaults' docs stay plain text.
+
+### Product images and graph plugins
+
+Product hubs can carry a logo that graph plugins such as
+[Extended Graph](https://github.com/ElsaTam/obsidian-extended-graph) draw as
+the hub's node:
+
+```yaml
+obsidian:
+  images:
+    property: image               # frontmatter key on product hubs (Extended Graph's default)
+    folder: _assets/logos         # where the files go in the vault
+    archive: https://example.com/logos.zip   # optional; downloaded once into .cache/
+  plugins:
+    extended-graph:
+      repo: ElsaTam/obsidian-extended-graph
+      version: 2.7.6              # release tag; omit for the latest
+      settings:                   # written to data.json only when the vault has none
+        imageProperties: [image]
+products:
+  vault:
+    image: Logos/Vault-LogoMark.svg   # a file in the archive, an https URL or a repo path
+```
+
+Images are copied unchanged; a missing image is a build warning, not an error.
+`docsbrain plugins` explains which plugins the brain suggests and
+`docsbrain plugins -y` downloads them from their GitHub release into
+`.obsidian/plugins/` and enables them for the vault.
 
 Long lines inside code blocks (for example example output with whole vectors)
 are cut at `notes.max_code_line` characters (default 1000; 0 keeps them).

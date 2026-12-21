@@ -62,6 +62,8 @@ class Builder:
         self.home_sections: dict[str, list[str]] = defaultdict(list)
         # pages imported into other vaults of the same brain (site path -> target with its vault)
         self.foreign: dict[str, Target] = {}
+        # product slug -> vault-relative image file (see docsbrain.core.images)
+        self.images: dict[str, str] = {}
 
     # -- input -------------------------------------------------------------
     def add_pages(self, pages: list[Page]) -> None:
@@ -296,6 +298,9 @@ class Builder:
             "up": "[[Home]]",
             "tags": ["hub", f"product/{product.slug}", *([f"group/{product.group}"] if product.group else [])],
         }
+        image = self.images.get(product.slug)
+        if image and self.config.images:
+            fm[self.config.images.property] = f"[[{image}]]"
         out = [f"# {product.title}", ""]
         if product.description:
             out += [product.description, ""]
