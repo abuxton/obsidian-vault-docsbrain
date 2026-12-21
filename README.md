@@ -122,8 +122,8 @@ obsidian:
       settings:                   # written to data.json only when the vault has none
         imageProperties: [image]
 products:
-  vault:
-    image: Logos/Vault-LogoMark.svg   # a file in the archive, an https URL or a repo path
+  alpha:
+    image: Logos/Alpha-LogoMark.svg   # a file in the archive, an https URL or a repo path
 ```
 
 Images are copied unchanged; a missing image is a build warning, not an error.

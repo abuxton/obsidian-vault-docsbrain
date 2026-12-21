@@ -94,7 +94,13 @@ def main(argv: list[str] | None = None) -> int:
         if not args.yes:
             print(explain(out, restart=args.restart, cmd=cmd, sync=sync, raw=raw))
             return 0
-        return open_vault(out, restart=args.restart, cmd=cmd, sync=sync)
+        others = []
+        if args.config.is_file() and config.vaults:  # register every vault so cross-vault links work
+            others = [args.vaults_dir / v.folder for v in config.vaults.values()]
+            if config.hub:
+                others.append(args.vaults_dir / config.hub.folder)
+            others = [o for o in others if o != out]
+        return open_vault(out, restart=args.restart, cmd=cmd, sync=sync, others=others)
     if args.cmd == "plugins":
         from .core.plugins import explain as explain_plugins
         from .core.plugins import install

@@ -16,21 +16,21 @@ groups:
   - {id: sec, title: Security}
   - {id: infra, title: Infrastructure}
 products:
-  vault: {title: Vault, group: sec, color: '#FFCF25', description: Secrets., image: logos/vault.svg}
-  radar: {title: Vault Radar, group: sec, color: '#FFB000'}
-  terraform: {title: Terraform, group: infra, color: '#7B42BC'}
+  alpha: {title: Alpha, group: sec, color: '#FFCF25', description: Secrets., image: logos/alpha.svg}
+  beta: {title: Beta Scan, group: sec, color: '#FFB000'}
+  gamma: {title: Gamma, group: infra, color: '#7B42BC'}
 vaults:
-  vault: {title: HashiCorp Vault, folder: hc-vault, products: [vault]}
-  radar: {title: Vault Radar, folder: hc-radar, products: [radar]}
-  terraform: {title: Terraform, folder: hc-terraform, products: [terraform]}
+  alpha: {title: Example Alpha, folder: ex-alpha, products: [alpha]}
+  beta: {title: Beta Scan, folder: ex-beta, products: [beta]}
+  gamma: {title: Gamma, folder: ex-gamma, products: [gamma]}
 hub:
   title: Docs hub
-  folder: hc-hub
+  folder: ex-hub
 """
 TAXONOMY = """
 types: [{id: guides, title: Guides, match: .}]
 related:
-  vault: [radar, terraform]
+  alpha: [beta, gamma]
 """
 
 
@@ -52,17 +52,17 @@ def test_hub_needs_vaults(tmp_path):
 
 def test_hub_writes_one_logo_note_per_vault(config, tmp_path):
     out = tmp_path / "hub"
-    images = {"vault": ("_assets/logos/vault.svg", b"<svg/>")}
+    images = {"alpha": ("_assets/logos/alpha.svg", b"<svg/>")}
     files = write_hub(config, out, load_taxonomy(config.taxonomy_path), images)
-    vault_note = (out / "HashiCorp Vault.md").read_text()
-    assert "image: '[[_assets/logos/vault.svg]]'" in vault_note
-    assert "obsidian://open?vault=hc-vault&file=Home" in vault_note
-    assert "[[Vault Radar]]" in vault_note and "[[Terraform]]" in vault_note
-    assert "image:" not in (out / "Terraform.md").read_text()
+    vault_note = (out / "Example Alpha.md").read_text()
+    assert "image: '[[_assets/logos/alpha.svg]]'" in vault_note
+    assert "obsidian://open?vault=ex-alpha&file=Home" in vault_note
+    assert "[[Beta Scan]]" in vault_note and "[[Gamma]]" in vault_note
+    assert "image:" not in (out / "Gamma.md").read_text()
     home = (out / "Home.md").read_text()
     assert home.index("## Security") < home.index("## Infrastructure")
-    assert "[[HashiCorp Vault]]" in home
-    assert (out / "_assets/logos/vault.svg").read_bytes() == b"<svg/>"
+    assert "[[Example Alpha]]" in home
+    assert (out / "_assets/logos/alpha.svg").read_bytes() == b"<svg/>"
     graph = json.loads((out / ".obsidian" / "graph.json").read_text())
     assert graph["showTags"] is False and graph["showAttachments"] is False
     assert "Home.md" in files

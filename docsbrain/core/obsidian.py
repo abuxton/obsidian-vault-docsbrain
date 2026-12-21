@@ -236,8 +236,12 @@ def explain(vault: Path, restart: bool = False, cmd: str = "make open", sync: st
     return "\n".join(lines)
 
 
-def open_vault(vault: Path, restart: bool = False, cmd: str = "make open", sync: str = "make sync") -> int:
-    """Register the brain with Obsidian if needed and open it. Returns an exit code."""
+def open_vault(vault: Path, restart: bool = False, cmd: str = "make open", sync: str = "make sync",
+               others: list[Path] | None = None) -> int:
+    """Register the brain with Obsidian if needed and open it. Returns an exit code.
+
+    ``others`` (the brain's other vaults) are registered too when built, so links that open
+    another vault (``obsidian://open?vault=...``) find it."""
     built = (vault / "Home.md").exists()
     installed = built and is_installed()
     if not (built and installed):
@@ -245,7 +249,8 @@ def open_vault(vault: Path, restart: bool = False, cmd: str = "make open", sync:
         return 2 if not built else 3
     config = find_config()
     uri = open_uri(vault)
-    if not registered(config, vault):
+    extra = [o for o in (others or []) if (o / "Home.md").exists() and not registered(config, o)]
+    if not registered(config, vault) or extra:
         if is_running():
             if not restart:
                 log.error("\n".join(next_step(True, True, False, True, cmd, sync)))
@@ -254,8 +259,9 @@ def open_vault(vault: Path, restart: bool = False, cmd: str = "make open", sync:
             if not quit_obsidian():
                 log.error("Could not quit Obsidian. Quit it yourself (Cmd+Q), then run:\n    %s Y=1", cmd)
                 return 4
-        register(config, vault)
-        log.info("Registered %s as an Obsidian vault (%s)", vault.resolve(), config)
+        for v in [vault, *extra]:
+            if register(config, v):
+                log.info("Registered %s as an Obsidian vault (%s)", v.resolve(), config)
     log.info("Opening %s", uri)
     launch(uri)
     log.info("Done. Obsidian should now show the brain at Home.")
