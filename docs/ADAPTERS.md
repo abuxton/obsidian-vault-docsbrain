@@ -67,6 +67,58 @@ Optional hooks while the core writes the brain:
 - **Paths.** `upstream.clone_dir` keeps the upstream clone somewhere other than
   `.cache/<name>/upstream`.
 
+## A brain's own adapter
+
+docsbrain never knows which brains use it. A brain whose source is not one of
+the built-in kinds brings its own adapter, in its own repository:
+
+```yaml
+adapter:
+  module: "book_adapter:BookAdapter"   # package.module:Class
+  path: scripts                        # folder (in the brain repository) put on sys.path first
+```
+
+An installed package can instead register the class under the
+`docsbrain.adapters` entry point group, and the brain selects it by name:
+
+```toml
+# pyproject.toml of the package
+[project.entry-points."docsbrain.adapters"]
+books = "book_adapter:BookAdapter"
+```
+
+```yaml
+adapter: {name: books}
+```
+
+The class subclasses either `Adapter` (the contract above: docs sites with
+pages, site URLs and navigation) or `VaultAdapter`.
+
+## Vault adapters
+
+`docsbrain.adapters.base.VaultAdapter` is for sources that are not docs sites,
+such as books or data files, where the adapter is best placed to write the
+notes itself. `upstream:` may be left out. The core calls:
+
+- `build(out, fetch)`: write the vault into `out` (`fetch` is false for
+  `docsbrain build`). Return stats for the log, such as `{"notes": 120}`.
+- `status_lines()`: what a build would read, for `docsbrain status`.
+- `color_groups(out)`: graph colour groups worked out from the built vault,
+  each `{"query": ..., "color": "#RRGGBB"}`.
+
+docsbrain then adds the Obsidian side every brain shares:
+
+- `obsidian.graph` settings, applied when they change;
+- colour groups: `obsidian.color_groups` from `brain.yaml` first, then the
+  adapter's. They replace the groups the last build wrote. Groups added by
+  hand in Obsidian are kept, first, and groups that Obsidian Sync or an open
+  Obsidian dropped from `graph.json` are put back;
+- `obsidian.snippets`, the template (`obsidian.template`), and the `plugins`
+  and `open` commands.
+
+`brain.out` sets the vault folder (default `brain/`). `vaults:` and `hub:`
+need a docs-site adapter.
+
 ## `snooty` options
 
 ```yaml

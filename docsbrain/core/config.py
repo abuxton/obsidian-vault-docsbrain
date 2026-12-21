@@ -7,6 +7,7 @@ to one docs source lives in this file or in the adapter, never in the core.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -144,6 +145,11 @@ class BrainConfig:
     graph: dict = field(default_factory=dict)  # Obsidian graph.json settings, e.g. forces (obsidian.graph)
     hub_color: str = ""  # graph colour of hub notes (obsidian.hub_color; default white)
     hub: Hub | None = None  # top-level vault linking the vaults (hub:)
+    adapter_module: str = ""  # "package.module:Class" of an adapter the brain repository provides
+    adapter_path: Path | None = None  # folder put on sys.path to import adapter_module
+    out: Path | None = None  # vault folder (brain.out; default <repo>/brain)
+    snippets: list[Path] = field(default_factory=list)  # CSS files enabled as snippets (obsidian.snippets)
+    color_groups: list[dict] = field(default_factory=list)  # graph colour groups (obsidian.color_groups)
 
     @property
     def root(self) -> Path:
@@ -176,8 +182,8 @@ def load_config(path: Path | None = None) -> BrainConfig:
     path = path or find_root() / CONFIG_NAME
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     brain = raw.get("brain", {})
-    up = raw["upstream"]
-    adapter = raw.get("adapter", {})
+    up = raw.get("upstream") or {}
+    adapter = raw.get("adapter", {}) or {}
     products: dict[str, Product] = {}
     for slug, p in (raw.get("products") or {}).items():
         p = p or {}
@@ -238,9 +244,9 @@ def load_config(path: Path | None = None) -> BrainConfig:
         name=brain.get("name", "docsbrain"),
         title=brain.get("title", "Docs brain"),
         description=brain.get("description", ""),
-        repo=up["repo"],
+        repo=up.get("repo", ""),
         ref=up.get("ref", "main"),
-        site=up["site"].rstrip("/"),
+        site=up.get("site", "").rstrip("/"),
         raw_base=up.get("raw", ""),
         adapter=adapter.get("name", ""),
         adapter_options=adapter.get("options", {}) or {},
@@ -258,4 +264,26 @@ def load_config(path: Path | None = None) -> BrainConfig:
         images=images,
         plugins=plugins,
         hub=hub,
+        adapter_module=adapter.get("module", ""),
+        adapter_path=(path.parent.parent / adapter["path"]).resolve() if adapter.get("path") else None,
+        out=(path.parent.parent / brain["out"]).resolve() if brain.get("out") else None,
+        snippets=[(path.parent.parent / s).resolve() for s in obs.get("snippets") or []],
+        color_groups=[color_group(g) for g in obs.get("color_groups") or []],
     )
+
+
+def color_group(raw: dict) -> dict:
+    """One graph colour group from brain.yaml: ``color`` (hex) and any of ``query`` (an Obsidian
+    search), ``tag``, ``tags`` and ``path``, joined with OR. Returns ``{"query", "color"}``."""
+    parts = []
+    if raw.get("tag"):
+        parts.append(f"tag:#{raw['tag'].lstrip('#')}")
+    parts += [f"tag:#{t.lstrip('#')}" for t in raw.get("tags") or []]
+    if raw.get("path"):
+        parts.append(f'path:"{raw["path"]}"')
+    if raw.get("query"):
+        parts.append(raw["query"])
+    color = str(raw.get("color", "")).lstrip("#")
+    if not parts or not re.fullmatch(r"[0-9A-Fa-f]{6}", color):
+        raise ValueError(f"colour group {raw!r} needs color: '#RRGGBB' and a query, tag, tags or path")
+    return {"query": " OR ".join(parts), "color": "#" + color.upper()}
