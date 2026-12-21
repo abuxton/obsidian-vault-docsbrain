@@ -81,6 +81,7 @@ class Plugin:
     version: str = ""  # release tag; empty: latest
     settings: dict = field(default_factory=dict)
     description: str = ""
+    hub_only: bool = False  # install only into the hub vault (when the brain has one)
 
 
 @dataclass
@@ -101,6 +102,17 @@ class Vault:
     description: str = ""
     links: list[str] = field(default_factory=list)  # products shown as links to the site only
     links_heading: str = "More documentation on the web"
+
+
+@dataclass
+class Hub:
+    """A small top-level vault with one note per vault of the brain (``hub:`` in brain.yaml).
+    Each note carries its first product's image, so with a graph plugin the hub's graph shows
+    one logo per vault, and links to open that vault in Obsidian. Needs ``vaults:``."""
+
+    title: str
+    folder: str
+    description: str = ""
 
 
 @dataclass
@@ -127,6 +139,7 @@ class BrainConfig:
     template: Path | None = None  # hand-written files copied into every vault (obsidian.template)
     images: Images | None = None  # product images (obsidian.images)
     plugins: list[Plugin] = field(default_factory=list)  # suggested community plugins (obsidian.plugins)
+    hub: Hub | None = None  # top-level vault linking the vaults (hub:)
 
     @property
     def root(self) -> Path:
@@ -208,7 +221,13 @@ def load_config(path: Path | None = None) -> BrainConfig:
         if not pl.get("repo"):
             raise ValueError(f"plugin {pid!r} needs repo: owner/name")
         plugins.append(Plugin(pid, pl["repo"], str(pl.get("version", "") or ""), dict(pl.get("settings") or {}),
-                              pl.get("description", "")))
+                              pl.get("description", ""), bool(pl.get("hub_only", False))))
+    hub = None
+    if raw.get("hub"):
+        h = raw["hub"]
+        if not vaults:
+            raise ValueError("hub: needs vaults: to link to")
+        hub = Hub(h.get("title", "Hub"), h.get("folder", "hub"), h.get("description", ""))
     return BrainConfig(
         path=path.resolve(),
         name=brain.get("name", "docsbrain"),
@@ -231,4 +250,5 @@ def load_config(path: Path | None = None) -> BrainConfig:
         template=(path.parent.parent / obs["template"]).resolve() if obs.get("template") else None,
         images=images,
         plugins=plugins,
+        hub=hub,
     )
