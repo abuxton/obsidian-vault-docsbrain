@@ -5,4 +5,4 @@ brain. Each docs source has an adapter (``docsbrain.adapters``) that finds the
 latest version, converts pages to Markdown and reads the navigation.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
