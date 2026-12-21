@@ -80,3 +80,39 @@ class Adapter(ABC):
 
     def status_lines(self, sources: list[Source]) -> list[str]:
         return [f"  {s.product:<28} {s.id:<34} {s.version or 'unversioned':<12} {s.url_base}" for s in sources]
+
+
+class VaultAdapter(ABC):
+    """Writes a whole vault itself, for sources that are not docs sites (books, data files...).
+
+    Use this when the source has no site URLs or navigation for the core to work with. The
+    adapter writes its notes (and any images) into the vault folder; docsbrain then adds the
+    Obsidian side that every brain shares: graph settings, colour groups, CSS snippets, the
+    vault template, community plugins (``docsbrain plugins``) and opening the vault
+    (``docsbrain open``). No upstream git repository is needed (``upstream:`` may be left out).
+
+    The core calls :meth:`build` for ``docsbrain sync`` and ``docsbrain build``,
+    :meth:`status_lines` for ``docsbrain status`` and :meth:`color_groups` after a build.
+    """
+
+    name = "vault"
+
+    def __init__(self, config: BrainConfig, cache_dir: Path, offline: bool = False):
+        self.config = config
+        self.cache_dir = cache_dir
+        self.offline = offline
+        self.warnings: list[str] = []
+
+    @abstractmethod
+    def build(self, out: Path, fetch: bool = True) -> dict:
+        """Write the vault into ``out``. ``fetch`` is False for ``docsbrain build`` (no network).
+        Returns stats for the log, for example ``{"notes": 120}``."""
+
+    def status_lines(self) -> list[str]:
+        """What a build would read (for ``docsbrain status``)."""
+        return []
+
+    def color_groups(self, out: Path) -> list[dict]:
+        """Graph colour groups worked out from the built vault, each ``{"query", "color"}``
+        (``color`` as ``#RRGGBB``). They follow ``obsidian.color_groups`` from brain.yaml."""
+        return []

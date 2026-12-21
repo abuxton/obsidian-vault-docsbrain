@@ -38,13 +38,18 @@ core: links → wikilinks · notes · navigation hubs · product, type and editi
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the details.
 
+A brain whose source is not a docs site (books, data files) brings its own
+adapter from its own repository, either a docs-site `Adapter` or a
+`VaultAdapter` that writes the notes itself while docsbrain adds the shared
+Obsidian side. See [Adapters](docs/ADAPTERS.md#a-brains-own-adapter).
+
 ## Use it in a brain repository
 
 A brain repository has `config/brain.yaml` (plus an optional taxonomy) and a
 Makefile, and adds docsbrain as a dependency:
 
 ```sh
-uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.7.0"
+uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.8.0"
 uv run docsbrain status
 uv run docsbrain sync          # fetch upstream and build brain/
 uv run docsbrain open          # explains only; add -y to register the vault in Obsidian
@@ -103,6 +108,18 @@ obsidian:
     linkDistance: 300
 hub:
   graph: {repelStrength: 20, linkDistance: 400, nodeSizeMultiplier: 2.5}
+```
+
+`obsidian.color_groups` adds graph colour groups ahead of the generated ones
+(`color` plus any of `query`, `tag`, `tags`, `path`), and `obsidian.snippets`
+lists CSS files to copy into the vault and enable:
+
+```yaml
+obsidian:
+  color_groups:
+    - {tag: kata, color: "#8B5A2B"}
+    - {query: "file:Home", color: "#D7263D"}
+  snippets: [config/obsidian/theme.css]
 ```
 
 Hub notes are coloured `obsidian.hub_color` (white by default); a vault in

@@ -22,6 +22,7 @@ from pathlib import Path
 import yaml
 
 from .config import BrainConfig
+from .settings import apply_graph_settings, install_snippets
 
 GRAPH_DEFAULTS = {"showTags": True, "hideUnresolved": True}
 GRAPH_DEFAULTS_VERSION = 1
@@ -210,7 +211,9 @@ class Organiser:
         graph = _read_json(graph_path)
         vault = self.config.vault
         hub_color = (vault.hub_color if vault and vault.hub_color else "") or self.config.hub_color or "#FFFFFF"
-        groups = [{"query": "tag:#hub", "color": _rgb(hub_color)}]
+        # the brain's own groups (obsidian.color_groups) first: Obsidian uses the first match
+        groups = [{"query": g["query"], "color": _rgb(g["color"])} for g in self.config.color_groups]
+        groups += [{"query": "tag:#hub", "color": _rgb(hub_color)}]
         # collections first: Obsidian uses the first matching group
         groups += [{"query": f"tag:#{c.id}/{slug}", "color": _rgb(color)} for c, slug, color in self._collection_colors()]
         groups += [{"query": f"tag:#product/{slug}", "color": _rgb(c)} for slug, c in self.colors.items()]
@@ -225,12 +228,7 @@ class Organiser:
         if state.get("graphDefaultsVersion", 0) < GRAPH_DEFAULTS_VERSION:
             graph.update(GRAPH_DEFAULTS)
             state["graphDefaultsVersion"] = GRAPH_DEFAULTS_VERSION
-        wanted = self.config.graph if graph_settings is None else graph_settings
-        if wanted:
-            key = json.dumps(wanted, sort_keys=True)
-            if state.get("graphSettings") != key:
-                graph.update(wanted)
-                state["graphSettings"] = key
+        apply_graph_settings(graph, state, self.config.graph if graph_settings is None else graph_settings)
         state_path.write_text(json.dumps(state, indent=2) + "\n")
         written.append(f".obsidian/{name}.json")
         graph_path.write_text(json.dumps(graph, indent=2) + "\n")
@@ -251,6 +249,7 @@ class Organiser:
             (snippets / f"{old}.css").unlink(missing_ok=True)
         if name not in enabled:
             enabled.append(name)
+        written += install_snippets(cfg, self.config.snippets, appearance)
         appearance_path.write_text(json.dumps(appearance, indent=2) + "\n")
         written.append(".obsidian/appearance.json")
         return written

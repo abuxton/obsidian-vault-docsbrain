@@ -24,12 +24,13 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .adapters import get_adapter
+from .adapters import VaultAdapter, get_adapter
 from .core import images as product_images
 from .core.build import Builder
 from .core.config import CONFIG_NAME, BrainConfig, find_root, load_config
 from .core.links import Target, obsidian_link
 from .core.organise import Organiser, load_taxonomy
+from .core.settings import write_vault_settings
 from .core.upstream import GitUpstream
 
 log = logging.getLogger("docsbrain")
@@ -40,7 +41,7 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-c", "--config", type=Path, default=root / CONFIG_NAME, help="brain config (YAML)")
     common.add_argument("--cache", type=Path, default=root / ".cache", help="where to keep upstream data")
-    common.add_argument("-o", "--out", type=Path, default=root / "brain", help="Obsidian vault folder")
+    common.add_argument("-o", "--out", type=Path, default=None, help="Obsidian vault folder (default: brain.out, else brain/)")
     common.add_argument("-p", "--products", default="", help="comma-separated product slugs (default: all enabled)")
     common.add_argument("--vault", default="", help="only this vault, when the config lists vaults (default: all)")
     common.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
@@ -56,7 +57,7 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     sub.add_parser("status", parents=[common], help="show products, latest versions and unknown upstream folders")
     op = sub.add_parser("open", help="open the brain in Obsidian (explains only; add -y to act)")
     op.add_argument("-y", "--yes", action="store_true", help="really register the vault in Obsidian and open it")
-    op.add_argument("-o", "--out", type=Path, default=root / "brain", help="Obsidian vault folder")
+    op.add_argument("-o", "--out", type=Path, default=None, help="Obsidian vault folder (default: brain.out, else brain/)")
     op.add_argument("-c", "--config", type=Path, default=root / CONFIG_NAME, help="brain config (YAML)")
     op.add_argument("--vault", default="", help="which vault to open, when the config lists vaults")
     op.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
@@ -64,7 +65,7 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     op.add_argument("-v", "--verbose", action="store_true")
     pp = sub.add_parser("plugins", help="install the community plugins the brain suggests (explains only; add -y)")
     pp.add_argument("-y", "--yes", action="store_true", help="really download and enable the plugins in the vault")
-    pp.add_argument("-o", "--out", type=Path, default=root / "brain", help="Obsidian vault folder")
+    pp.add_argument("-o", "--out", type=Path, default=None, help="Obsidian vault folder (default: brain.out, else brain/)")
     pp.add_argument("-c", "--config", type=Path, default=root / CONFIG_NAME, help="brain config (YAML)")
     pp.add_argument("--vault", default="", help="which vault, when the config lists vaults (default: all)")
     pp.add_argument("--vaults-dir", type=Path, default=root / "vaults", help="where vaults are built")
@@ -72,9 +73,21 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def _default_out(args: argparse.Namespace) -> Path:
+    """--out, else ``brain.out`` from the config, else ``brain/`` in the brain repository."""
+    if args.out is not None:
+        return args.out
+    if args.config.is_file():
+        config = load_config(args.config)
+        if config.out:
+            return config.out
+    return find_root() / "brain"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)-7s %(message)s")
+    args.out = _default_out(args)
     if args.cmd == "open":
         from .core.obsidian import explain, open_vault
 
@@ -137,10 +150,16 @@ def main(argv: list[str] | None = None) -> int:
             log.error("Unknown product(s): %s. Known: %s", ", ".join(sorted(unknown)), ", ".join(sorted(config.products)))
             return 2
     offline = args.offline or args.cmd == "build"
+    adapter_cls = get_adapter(config.adapter, config.adapter_module, config.adapter_path)
+    if issubclass(adapter_cls, VaultAdapter):
+        return _vault_adapter(args, config, adapter_cls, offline)
+    if not config.repo or not config.site:
+        log.error("%s needs upstream.repo and upstream.site for adapter %r", config.path.name, config.adapter)
+        return 2
     clone = (config.root / config.clone_dir) if config.clone_dir else args.cache / config.name / "upstream"
     up = GitUpstream(clone, config.repo, config.ref)
     up.ensure_clone(offline=offline)
-    adapter = get_adapter(config.adapter)(config, up, args.cache / config.name, offline=offline)
+    adapter = adapter_cls(config, up, args.cache / config.name, offline=offline)
     vault_ids = ([args.vault] if args.vault else list(config.vaults)) if config.vaults else [None]
     # Building every vault: all products (and those vaults link to) are loaded together, so
     # references between them resolve to notes, to other vaults or to the site. Building one
@@ -220,6 +239,33 @@ def main(argv: list[str] | None = None) -> int:
         hub_out = args.vaults_dir / config.hub.folder
         files = write_hub(config, hub_out, taxonomy, images)
         log.info("Hub vault -> %s (%d files)", hub_out, len(files))
+    return 0
+
+
+def _vault_adapter(args: argparse.Namespace, config: BrainConfig, cls: type[VaultAdapter], offline: bool) -> int:
+    """sync / build / status / fetch for an adapter that writes the whole vault itself."""
+    if config.vaults:
+        log.error("vaults: is not supported with a vault adapter (%s); it writes one vault", cls.__name__)
+        return 2
+    adapter = cls(config, args.cache / config.name, offline=offline)
+    if args.cmd == "status":
+        print(f"{config.title}: adapter {cls.__module__}.{cls.__name__} -> {args.out}")
+        print("\n".join(adapter.status_lines()))
+        return 0
+    if args.cmd == "fetch":
+        log.info("Adapter %s reads its sources on build; nothing to fetch", cls.__name__)
+        return 0
+    started = time.time()
+    args.out.mkdir(parents=True, exist_ok=True)
+    stats = adapter.build(args.out, fetch=not offline) or {}
+    groups = config.color_groups + adapter.color_groups(args.out)
+    write_vault_settings(config.name, args.out, config.graph, groups, config.snippets)
+    if config.template:
+        _copy_template(config.template, args.out)
+    for w in adapter.warnings:
+        log.warning("%s", w)
+    log.info("Built %s with %s in %.0fs: %s", args.out, cls.__name__, time.time() - started,
+             ", ".join(f"{k} {v}" for k, v in stats.items()) or "done")
     return 0
 
 
