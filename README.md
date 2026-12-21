@@ -44,7 +44,7 @@ A brain repository has `config/brain.yaml` (plus an optional taxonomy) and a
 Makefile, and adds docsbrain as a dependency:
 
 ```sh
-uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.6.0"
+uv add "docsbrain @ git+https://github.com/abuxton/obsidian-vault-docsbrain@v0.7.0"
 uv run docsbrain status
 uv run docsbrain sync          # fetch upstream and build brain/
 uv run docsbrain open          # explains only; add -y to register the vault in Obsidian
@@ -85,6 +85,31 @@ With `--vault`, `sync` downloads only that vault's products and the products it
 links to. Products of other vaults are loaded as well when an earlier full sync
 already downloaded them, so rebuilding one vault keeps every link; otherwise
 links into the other vaults' docs stay plain text.
+
+### Graph layout
+
+`obsidian.graph` sets Obsidian graph settings (any `graph.json` key, such as
+forces and sizes) in every vault; `hub.graph` replaces them for the hub. They
+are applied when they change, so tweaks made in Obsidian stick until the
+brain's settings change. Reload the vault (or close the graph) after a build,
+because an open graph view writes its own settings back.
+
+```yaml
+obsidian:
+  graph:
+    repelStrength: 20
+    linkStrength: 0.25
+    centerStrength: 0.35
+    linkDistance: 300
+hub:
+  graph: {repelStrength: 20, linkDistance: 400, nodeSizeMultiplier: 2.5}
+```
+
+Hub notes are coloured `obsidian.hub_color` (white by default); a vault in
+`vaults:` can set its own `hub_color`. A vault that holds a collection (such as
+guides across products) colours each page by the product it covers, using that
+product's `color`; set the collection's `lighten: 0` to use the colours as they
+are.
 
 ### A hub vault over the vaults
 

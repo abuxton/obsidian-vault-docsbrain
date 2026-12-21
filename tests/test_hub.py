@@ -71,3 +71,57 @@ def test_hub_writes_one_logo_note_per_vault(config, tmp_path):
     (out / ".obsidian" / "graph.json").write_text(json.dumps(graph))
     write_hub(config, out, load_taxonomy(config.taxonomy_path), images)
     assert json.loads((out / ".obsidian" / "graph.json").read_text())["showTags"] is True
+
+
+def test_graph_settings_apply_when_changed(tmp_path):
+    from docsbrain.core.organise import Organiser
+
+    (tmp_path / "config").mkdir()
+    cfg_path = tmp_path / "config" / "brain.yaml"
+    (tmp_path / "config" / "taxonomy.yaml").write_text(TAXONOMY)
+    cfg_path.write_text(CONFIG.replace("  images: {folder: _assets/logos}\n",
+                                       "  images: {folder: _assets/logos}\n  graph: {repelStrength: 18}\n")
+                        + "  graph: {nodeSizeMultiplier: 2}\n")
+    config = load_config(cfg_path)
+    assert config.graph == {"repelStrength": 18} and config.hub.graph == {"nodeSizeMultiplier": 2}
+    tax = load_taxonomy(config.taxonomy_path)
+    out = tmp_path / "v"
+    graph_file = out / ".obsidian" / "graph.json"
+    Organiser(config, tax).write_obsidian(out)
+    assert json.loads(graph_file.read_text())["repelStrength"] == 18
+    g = json.loads(graph_file.read_text())
+    g["repelStrength"] = 5  # changed in Obsidian: kept while the brain's settings stay the same
+    graph_file.write_text(json.dumps(g))
+    Organiser(config, tax).write_obsidian(out)
+    assert json.loads(graph_file.read_text())["repelStrength"] == 5
+    config.graph = {"repelStrength": 25}
+    Organiser(config, tax).write_obsidian(out)
+    assert json.loads(graph_file.read_text())["repelStrength"] == 25
+    hub = tmp_path / "hub"
+    write_hub(config, hub, tax, {})
+    hg = json.loads((hub / ".obsidian" / "graph.json").read_text())
+    assert hg["nodeSizeMultiplier"] == 2 and hg["showTags"] is False and "repelStrength" not in hg
+
+
+def test_collection_vault_colours_other_products(tmp_path):
+    """A vault that holds only a collection product still tags and colours its pages by the
+    products they cover, and a vault can colour its hubs."""
+    from docsbrain.core.organise import Organiser
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "brain.yaml").write_text(
+        CONFIG.replace("  gamma: {title: Gamma, group: infra, color: '#7B42BC'}",
+                       "  gamma: {title: Gamma, group: infra, color: '#7B42BC'}\n"
+                       "  guides: {title: Guides, group: infra, color: '#14B8A6'}")
+        .replace("  gamma: {title: Gamma, folder: ex-gamma, products: [gamma]}",
+                 "  gamma: {title: Gamma, folder: ex-gamma, products: [gamma]}\n"
+                 "  guides: {title: Guides, folder: ex-guides, products: [guides], hub_color: '#4B5563'}"))
+    (tmp_path / "config" / "taxonomy.yaml").write_text(
+        TAXONOMY + "collections:\n- {id: g, product: guides, title: Guides, lighten: 0}\n")
+    brain = load_config(tmp_path / "config" / "brain.yaml")
+    org = Organiser(brain.for_vault("guides"), load_taxonomy(brain.taxonomy_path), brain)
+    assert org.note_fields("guides", "alpha-setup", "/guides/alpha-setup")["about"] == ("g", "alpha")
+    org.write_obsidian(tmp_path / "v")
+    groups = json.loads((tmp_path / "v" / ".obsidian" / "graph.json").read_text())["colorGroups"]
+    assert groups[0] == {"query": "tag:#hub", "color": {"a": 1, "rgb": 0x4B5563}}
+    assert {"query": "tag:#g/alpha", "color": {"a": 1, "rgb": 0xFFCF25}} in groups

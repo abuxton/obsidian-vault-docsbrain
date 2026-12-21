@@ -13,14 +13,13 @@ full build.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .build import safe_name, to_yaml, wikilink
 from .config import BrainConfig, Vault
 from .images import write as write_images
 from .links import obsidian_link
-from .organise import Organiser, Taxonomy, _read_json
+from .organise import Organiser, Taxonomy
 
 GRAPH_DEFAULTS = {"showTags": False, "showAttachments": False, "showOrphans": True}
 
@@ -106,12 +105,7 @@ def write_hub(config: BrainConfig, out: Path, taxonomy: Taxonomy,
     put("Home.md", "\n".join(home))
 
     written += write_images(out, used_images)
-    cfg_dir = out / ".obsidian"
-    fresh = not (cfg_dir / "graph.json").is_file()
-    written += Organiser(config, taxonomy).write_obsidian(out)
-    if fresh:  # a small graph of logos: no tag or attachment nodes; later changes in Obsidian stick
-        graph_path = cfg_dir / "graph.json"
-        graph = _read_json(graph_path)
-        graph.update(GRAPH_DEFAULTS)
-        graph_path.write_text(json.dumps(graph, indent=2) + "\n")
+    # a small graph of logos: no tag or attachment nodes, then the hub's (or the brain's) forces
+    settings = {**GRAPH_DEFAULTS, **(hub.graph if hub.graph is not None else config.graph)}
+    written += Organiser(config, taxonomy).write_obsidian(out, settings)
     return written

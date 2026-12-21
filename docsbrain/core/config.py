@@ -102,6 +102,7 @@ class Vault:
     description: str = ""
     links: list[str] = field(default_factory=list)  # products shown as links to the site only
     links_heading: str = "More documentation on the web"
+    hub_color: str = ""  # graph colour of hub notes in this vault (default: obsidian.hub_color)
 
 
 @dataclass
@@ -113,6 +114,7 @@ class Hub:
     title: str
     folder: str
     description: str = ""
+    graph: dict | None = None  # graph.json settings for the hub (default: obsidian.graph)
 
 
 @dataclass
@@ -139,6 +141,8 @@ class BrainConfig:
     template: Path | None = None  # hand-written files copied into every vault (obsidian.template)
     images: Images | None = None  # product images (obsidian.images)
     plugins: list[Plugin] = field(default_factory=list)  # suggested community plugins (obsidian.plugins)
+    graph: dict = field(default_factory=dict)  # Obsidian graph.json settings, e.g. forces (obsidian.graph)
+    hub_color: str = ""  # graph colour of hub notes (obsidian.hub_color; default white)
     hub: Hub | None = None  # top-level vault linking the vaults (hub:)
 
     @property
@@ -206,7 +210,7 @@ def load_config(path: Path | None = None) -> BrainConfig:
             raise ValueError(f"vault {vid!r} names unknown product(s): {', '.join(missing)}")
         vaults[vid] = Vault(vid, v.get("title", vid), v.get("folder", vid), list(v.get("products", [])),
                             v.get("description", ""), list(v.get("links", [])),
-                            v.get("links_heading", "More documentation on the web"))
+                            v.get("links_heading", "More documentation on the web"), v.get("hub_color", ""))
     notes = raw.get("notes", {}) or {}
     obs = raw.get("obsidian", {}) or {}
     tax = brain.get("taxonomy")
@@ -227,7 +231,8 @@ def load_config(path: Path | None = None) -> BrainConfig:
         h = raw["hub"]
         if not vaults:
             raise ValueError("hub: needs vaults: to link to")
-        hub = Hub(h.get("title", "Hub"), h.get("folder", "hub"), h.get("description", ""))
+        hub = Hub(h.get("title", "Hub"), h.get("folder", "hub"), h.get("description", ""),
+                  dict(h["graph"]) if h.get("graph") is not None else None)
     return BrainConfig(
         path=path.resolve(),
         name=brain.get("name", "docsbrain"),
@@ -248,6 +253,8 @@ def load_config(path: Path | None = None) -> BrainConfig:
         vaults=vaults,
         max_code_line=int(notes.get("max_code_line", 1000)),
         template=(path.parent.parent / obs["template"]).resolve() if obs.get("template") else None,
+        graph=dict(obs.get("graph") or {}),
+        hub_color=obs.get("hub_color", ""),
         images=images,
         plugins=plugins,
         hub=hub,
