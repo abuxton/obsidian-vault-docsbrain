@@ -1,13 +1,11 @@
 """Pick the latest version folder of a versioned upstream product.
 
-This mirrors scripts/prebuild/gather-version-metadata.mjs in
-hashicorp/web-unified-docs so we choose the same "latest" as
-developer.hashicorp.com:
+This picks the same "latest" as docs sites that publish one folder per version:
 
 * only folders that look like versions count (``v1.21.x``, ``v2.x``,
-  ``1.0.x``, Terraform Enterprise's ``v202410-1``, optionally with a
+  ``1.0.x``, or date versions such as ``v202410-1``, optionally with a
   `` (beta)`` / `` (rc)`` / `` (alpha)`` suffix);
-* semver-like versions sort above Terraform Enterprise date versions;
+* semver-like versions sort above date versions;
 * the newest *stable* version wins; if none is stable, the newest wins.
 """
 
@@ -17,7 +15,7 @@ import re
 
 RELEASE_STAGES = {"alpha", "beta", "rc"}
 _COERCE_RE = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
-TFE_VERSION_RE = re.compile(r"^v[0-9]{6}-\d+$", re.IGNORECASE)
+DATE_VERSION_RE = re.compile(r"^v[0-9]{6}-\d+$", re.IGNORECASE)
 _STAGE_RE = re.compile(r"\s*\(([^)]+)\)")
 
 
@@ -38,9 +36,9 @@ def release_stage(version: str) -> str:
 
 
 def _is_semverish(version: str) -> bool:
-    """True if the folder name normalises to a real semver (not a TFE date)."""
+    """True if the folder name normalises to a real semver (not a date version)."""
     clean = _STAGE_RE.sub("", version).strip()
-    if TFE_VERSION_RE.match(clean):
+    if DATE_VERSION_RE.match(clean):
         return False
     return coerce(clean) is not None
 

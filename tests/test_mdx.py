@@ -2,11 +2,13 @@ from pathlib import Path
 
 import pytest
 
+from docsbrain.adapters import mdx as mdx_adapter
 from docsbrain.adapters.mdx.mdx import (
     PageContext,
     apply_directives,
     convert,
     escape_stray_tags,
+    load_badges,
     slugify,
     split_frontmatter,
 )
@@ -15,7 +17,7 @@ from docsbrain.adapters.mdx.mdx import (
 @pytest.fixture
 def ctx(tmp_path: Path) -> PageContext:
     content = tmp_path / "content"
-    partials = content / "vault" / "v2.x" / "content" / "partials"
+    partials = content / "widget" / "v2.x" / "content" / "partials"
     partials.mkdir(parents=True)
     (partials / "alerts").mkdir()
     (partials / "alerts" / "beta.mdx").write_text("<Note>\n\nThis is **beta**.\n\n</Note>\n")
@@ -23,13 +25,14 @@ def ctx(tmp_path: Path) -> PageContext:
     gpartials.mkdir(parents=True)
     (gpartials / "shared.mdx").write_text("Shared text.\n")
     return PageContext(
-        source_id="vault",
-        product="vault",
+        source_id="widget",
+        product="widget",
         version="v2.x",
         partials_dir=partials,
         global_partials_dir=gpartials,
-        content_root=content / "vault" / "v2.x" / "content",
+        content_root=content / "widget" / "v2.x" / "content",
         upstream_content_dir=content,
+        directive_tags={"Widget": "widget", "Cloud": "widget-cloud", "Pro": "widget-pro"},
     )
 
 
@@ -55,21 +58,21 @@ def test_missing_partial_is_reported(ctx):
 
 
 def test_code_blocks_are_untouched(ctx):
-    src = "Text <NAME>\n\n```shell\nvault write <PATH> <Note>x</Note>\n```\n\nUse `<TOKEN>` here.\n"
+    src = "Text <NAME>\n\n```shell\nwidget write <PATH> <Note>x</Note>\n```\n\nUse `<TOKEN>` here.\n"
     out = convert(src, ctx).render()
-    assert "vault write <PATH> <Note>x</Note>" in out
+    assert "widget write <PATH> <Note>x</Note>" in out
     assert "`<TOKEN>`" in out
     assert "Text &lt;NAME&gt;" in out
 
 
 def test_tabs_become_example_callouts_with_code(ctx):
     src = (
-        "<Tabs>\n<Tab heading=\"CLI\" group=\"cli\">\n\n```shell\nvault status\n```\n\n</Tab>\n"
+        "<Tabs>\n<Tab heading=\"CLI\" group=\"cli\">\n\n```shell\nwidget status\n```\n\n</Tab>\n"
         "<Tab heading=\"API\">\n\nCall the API.\n\n</Tab>\n</Tabs>\n"
     )
     out = convert(src, ctx).render()
     assert "> [!example] CLI" in out
-    assert "> ```shell\n> vault status\n> ```" in out
+    assert "> ```shell\n> widget status\n> ```" in out
     assert "> [!example] API" in out
     assert "<Tab" not in out
 
@@ -82,12 +85,27 @@ def test_nested_callouts(ctx):
     assert "> > B" in out
 
 
-def test_enterprise_alert(ctx):
-    doc = convert("## Feature <EnterpriseAlert inline />\n\n<EnterpriseAlert product=\"vault\" />\n", ctx)
+def test_badge_component(ctx):
+    badges = load_badges({"ProAlert": {"edition": "pro", "label": "Pro", "text": "Needs a Pro licence."}})
+    doc = convert("## Feature <ProAlert inline />\n\n<ProAlert product=\"widget\" />\n", ctx, badges=badges)
     out = doc.render()
-    assert "## Feature (Enterprise)" in out
-    assert "> [!info] Enterprise" in out
-    assert doc.enterprise
+    assert "## Feature (Pro)" in out
+    assert "> [!info] Pro" in out and "Needs a Pro licence." in out
+    assert doc.editions == ["pro"]
+
+
+def test_unconfigured_badge_is_dropped(ctx):
+    doc = convert("## Feature <ProAlert inline />\n", ctx)
+    assert "(Pro)" not in doc.render() and doc.editions == []
+
+
+def test_edition_list():
+    badges = list(load_badges({"ProAlert": {"edition": "pro", "shared_with": "free"}}).values())
+    assert mdx_adapter.edition_list(["free", "pro"], [], badges) == ["free"]
+    assert mdx_adapter.edition_list(["free", "pro"], ["pro"], badges) == ["free", "pro"]
+    assert mdx_adapter.edition_list(["cloud", "pro"], [], badges) == ["cloud", "pro"]
+    assert mdx_adapter.edition_list(["free"], ["pro"], badges) == ["free", "pro"]
+    assert mdx_adapter.edition_list(["free", "pro"], [], []) == ["free", "pro"]
 
 
 def test_comments_removed(ctx):
@@ -109,19 +127,20 @@ def test_duplicate_heading_slugs(ctx):
 
 def test_directives(ctx):
     text = (
-        "<!-- BEGIN: Vault:>=v2.x -->new<!-- END: Vault:>=v2.x -->"
-        "<!-- BEGIN: Vault:<v1.21.x -->old<!-- END: Vault:<v1.21.x -->"
-        "<!-- BEGIN: TFC:only -->tfc<!-- END: TFC:only -->"
+        "<!-- BEGIN: Widget:>=v2.x -->new<!-- END: Widget:>=v2.x -->"
+        "<!-- BEGIN: Widget:<v1.21.x -->old<!-- END: Widget:<v1.21.x -->"
+        "<!-- BEGIN: Cloud:only -->cloud<!-- END: Cloud:only -->"
+        "<!-- BEGIN: Other:only -->other<!-- END: Other:only -->"
     )
     out = apply_directives(text, ctx)
-    assert "new" in out and "old" not in out and "tfc" not in out
+    assert "new" in out and "old" not in out and "cloud" not in out and "other" not in out
 
 
 def test_directive_only_for_target(ctx):
-    ctx.source_id = "terraform-docs-common"
+    ctx.source_id = "widget-cloud"
     text = (
-        "<!-- BEGIN: TFC:only name:x -->keep<!-- END: TFC:only name:x -->"
-        "<!-- BEGIN: TFEnterprise:only -->drop<!-- END: TFEnterprise:only -->"
+        "<!-- BEGIN: Cloud:only name:x -->keep<!-- END: Cloud:only name:x -->"
+        "<!-- BEGIN: Pro:only -->drop<!-- END: Pro:only -->"
     )
     out = apply_directives(text, ctx)
     assert out == "keep"

@@ -47,8 +47,8 @@ class Edition:
 
 @dataclass
 class Collection:
-    """A product whose pages are each about another product (HashiCorp Validated Designs:
-    ``/validated-designs/vault-...`` is about Vault). Its notes get ``<id>/<product>`` tags, a
+    """A product whose pages are each about another product (for example
+    ``/designs/widget-...`` is about Widget). Its notes get ``<id>/<product>`` tags, a
     ``related`` link to that product's hub and that product's colour a shade lighter; product
     hubs list them and an ``All - <title> by product`` hub groups them."""
 

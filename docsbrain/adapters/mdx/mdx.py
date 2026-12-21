@@ -84,6 +84,8 @@ class PageContext:
     global_partials_dir: Path
     content_root: Path  # upstream content/<id>/<version>/<content_dir>
     upstream_content_dir: Path  # upstream content/
+    # content-exclusion directive tag -> the source id it belongs to (adapter option ``directive_tags``)
+    directive_tags: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -93,7 +95,7 @@ class Doc:
     code: list[str] = field(default_factory=list)
     headings: dict[str, str] = field(default_factory=dict)  # slug -> heading text
     title: str = ""
-    enterprise: bool = False
+    editions: list[str] = field(default_factory=list)  # editions whose badge the page carries
     warnings: list[str] = field(default_factory=list)
 
     def render(self, body: str | None = None) -> str:
@@ -147,28 +149,25 @@ def _resolve_partial(raw: str, ctx: PageContext) -> Path | None:
         if raw.startswith(prefix):
             return ctx.global_partials_dir / raw[len(prefix):]
     if raw.startswith("@"):
-        # Internal-product alias, e.g. "@terraform-docs-common/partials/x.mdx"
+        # Alias of another content folder, e.g. "@other-source/partials/x.mdx"
         alias, _, rest = raw[1:].partition("/")
         candidate = ctx.upstream_content_dir / alias / rest
         return candidate if candidate.exists() else None
     return Path(os.path.normpath(ctx.partials_dir / raw.lstrip("/")))
 
 
-# Which product each directive tag belongs to (see upstream
-# scripts/prebuild/mdx-transforms/exclude-content/index.mjs).
-DIRECTIVE_TAGS = {
-    "TFC": "terraform-docs-common",
-    "TFEnterprise": "terraform-enterprise",
-    "Vault": "vault",
-}
 _VERSION_RULE_RE = re.compile(r"^(>=|<=|>|<|=)\s*(v?[\w.]+)")
 
 
 def apply_directives(text: str, ctx: PageContext) -> str:
-    """Keep or drop ``<!-- BEGIN: Tag:rule -->`` blocks for this source."""
+    """Keep or drop ``<!-- BEGIN: Tag:rule -->`` blocks for this source.
+
+    A block is kept only when ``ctx.directive_tags`` maps its tag to this source
+    and its rule (``only`` or a version comparison) holds.
+    """
 
     def keep(tag: str, rule: str) -> bool:
-        target = DIRECTIVE_TAGS.get(tag)
+        target = ctx.directive_tags.get(tag)
         if target != ctx.source_id:
             return False
         rule = rule.strip()
@@ -283,29 +282,56 @@ def callout(kind: str, title: str, body: str, fold: str = "") -> str:
     return "\n\n" + "\n".join(lines) + "\n\n"
 
 
+@dataclass
+class Badge:
+    """A component that marks a page as needing one edition (adapter option ``badges``).
+
+    Inline (``<X inline />``) it becomes `` (<label>)`` after the text; otherwise an
+    info callout titled ``label`` with the component's body, or ``text`` if it has none.
+    In a source that lists both ``edition`` and ``shared_with``, only pages that use
+    the badge keep ``edition``.
+    """
+
+    edition: str
+    label: str
+    text: str = ""
+    shared_with: str = ""
+
+
+def load_badges(raw: dict | None) -> dict[str, Badge]:
+    """``badges: {Component: {edition, label, text, shared_with}}`` from the adapter options."""
+    out = {}
+    for name, b in (raw or {}).items():
+        edition = str(b["edition"])
+        out[name] = Badge(edition=edition, label=str(b.get("label") or edition), text=str(b.get("text") or ""),
+                          shared_with=str(b.get("shared_with") or ""))
+    return out
+
+
 class ComponentConverter:
-    def __init__(self, product_title: str):
+    def __init__(self, product_title: str, badges: dict[str, Badge] | None = None):
         self.product_title = product_title
-        self.enterprise = False
+        self.badges = badges or {}
+        self.editions: set[str] = set()  # editions whose badge the page carries
+
+    def _badge(self, badge: Badge, attrs: dict, body: str = "") -> str:
+        self.editions.add(badge.edition)
+        if "inline" in attrs:
+            return f" ({badge.label})"
+        return callout("info", badge.label, body or badge.text)
 
     def self_closing(self, m: re.Match) -> str:
         name, attrs = m.group("name"), parse_attrs(m.group("attrs"))
-        if name == "EnterpriseAlert":
-            self.enterprise = True
-            if "inline" in attrs:
-                return " (Enterprise)"
-            return callout("info", "Enterprise", "This feature requires an Enterprise license.")
+        if name in self.badges:
+            return self._badge(self.badges[name], attrs)
         return ""
 
     def pair(self, m: re.Match) -> str:
         name, attrs, body = m.group("name"), parse_attrs(m.group("attrs")), m.group("body")
         if name in CALLOUTS:
             return callout(CALLOUTS[name], attrs.get("title", ""), body)
-        if name == "EnterpriseAlert":
-            self.enterprise = True
-            if "inline" in attrs:
-                return " (Enterprise)"
-            return callout("info", "Enterprise", body or "This feature requires an Enterprise license.")
+        if name in self.badges:
+            return self._badge(self.badges[name], attrs, body)
         if name == "Tab":
             title = attrs.get("heading") or attrs.get("title") or attrs.get("label") or "Tab"
             return callout("example", title, body)
@@ -325,7 +351,10 @@ class ComponentConverter:
             text = new
         # Unpaired leftovers (malformed upstream MDX): drop the tags only.
         text = re.sub(r"</?[A-Z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)?(?:\s[^<>]*)?>", "", text)
-        return re.sub(r"[ \t]+\(Enterprise\)", " (Enterprise)", text)
+        for badge in self.badges.values():
+            label = re.escape(f"({badge.label})")
+            text = re.sub(r"[ \t]+" + label, lambda _m, b=badge: f" ({b.label})", text)
+        return text
 
 
 def escape_stray_tags(text: str) -> str:
@@ -349,7 +378,7 @@ def collapse_blank_lines(text: str) -> str:
 # Headings
 # --------------------------------------------------------------------------
 def slugify(text: str) -> str:
-    """GitHub-style heading slug (matches developer.hashicorp.com anchors)."""
+    """GitHub-style heading slug (the anchors most docs sites use)."""
     text = text.strip().lower()
     text = re.sub(r"[^\w\- ]", "", text, flags=re.UNICODE)
     return text.replace(" ", "-")
@@ -390,7 +419,7 @@ def extract_headings(body: str, code: list[str]) -> tuple[str, dict[str, str]]:
 # --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
-def convert(text: str, ctx: PageContext, product_title: str = "") -> Doc:
+def convert(text: str, ctx: PageContext, product_title: str = "", badges: dict[str, Badge] | None = None) -> Doc:
     fm, body = split_frontmatter(text)
     warnings: list[str] = []
     body = include_partials(body, ctx, warnings=warnings)
@@ -400,7 +429,7 @@ def convert(text: str, ctx: PageContext, product_title: str = "") -> Doc:
     body = HTML_COMMENT_RE.sub("", body)
     body = MDX_COMMENT_RE.sub("", body)
     body = IMPORT_RE.sub("", body)
-    comps = ComponentConverter(product_title)
+    comps = ComponentConverter(product_title, badges)
     body = comps.run(body)
     body = escape_stray_tags(body)
     body = collapse_blank_lines(body)
@@ -416,6 +445,6 @@ def convert(text: str, ctx: PageContext, product_title: str = "") -> Doc:
         code=code,
         headings=headings,
         title=title,
-        enterprise=comps.enterprise,
+        editions=sorted(comps.editions),
         warnings=warnings,
     )

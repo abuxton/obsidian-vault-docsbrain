@@ -1,9 +1,10 @@
 """Role, object and tab definitions for the Snooty dialect of RST.
 
-Snooty's parser ships them in ``rstspec.toml`` (mongodb/snooty-parser,
-Apache-2.0). We download that file into the cache at build time and read it
-as data; it is never committed. A small built-in fallback keeps offline
-builds without a cached copy working, with fewer link roles.
+Snooty's parser ships them in ``rstspec.toml``. The brain names where to get
+it (adapter option ``rstspec.url``); we download it into the cache at build
+time and read it as data; it is never committed. Link roles in
+``rstspec.links`` (``{role: [url template, trailing slash]}``) keep offline
+builds without a cached copy working, and fill roles the file lacks.
 """
 
 from __future__ import annotations
@@ -16,18 +17,10 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-RSTSPEC_URL = "https://raw.githubusercontent.com/mongodb/snooty-parser/main/snooty/rstspec.toml"
-
-# Used only when no rstspec.toml could be fetched or found in the cache.
+# Link roles that need no brain config; the brain's ``rstspec.links`` add to them.
 FALLBACK_LINKS = {
-    "manual": ("https://www.mongodb.com/docs/manual%s", True),
-    "atlas": ("https://www.mongodb.com/docs/atlas%s", True),
-    "driver": ("https://www.mongodb.com/docs/drivers%s", True),
-    "issue": ("https://jira.mongodb.org/browse/%s", False),
-    "source": ("https://github.com/mongodb/mongo/blob/master/%s", False),
     "github": ("https://github.com/%s", False),
     "wikipedia": ("https://en.wikipedia.org/wiki/%s", False),
-    "mongosh": ("https://www.mongodb.com/docs/mongodb-shell%s", True),
 }
 FALLBACK_OBJECTS = {
     "binary": "bin", "dbcommand": "dbcmd", "expression": "exp", "group": "grp", "window": "window",
@@ -59,11 +52,20 @@ class RstSpec:
         return self.objects.get(role)
 
 
-def fetch_rstspec(cache_dir: Path, offline: bool) -> Path | None:
+def parse_links(raw: dict | None) -> dict[str, tuple[str, bool]]:
+    """``{role: [template, trailing_slash]}`` (or just ``template``) from the adapter options."""
+    out = {}
+    for role, v in (raw or {}).items():
+        tmpl, slash = (v, False) if isinstance(v, str) else (v[0], bool(v[1]) if len(v) > 1 else False)
+        out[str(role)] = (str(tmpl), slash)
+    return out
+
+
+def fetch_rstspec(cache_dir: Path, offline: bool, url: str | None = None) -> Path | None:
     path = cache_dir / "rstspec.toml"
-    if not offline:
+    if url and not offline:
         try:
-            with urllib.request.urlopen(RSTSPEC_URL, timeout=30) as resp:
+            with urllib.request.urlopen(url, timeout=30) as resp:
                 data = resp.read()
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -72,10 +74,11 @@ def fetch_rstspec(cache_dir: Path, offline: bool) -> Path | None:
     return path if path.is_file() else None
 
 
-def load_rstspec(path: Path | None) -> RstSpec:
+def load_rstspec(path: Path | None, links: dict[str, tuple[str, bool]] | None = None) -> RstSpec:
     spec = RstSpec()
+    fallback = {**FALLBACK_LINKS, **(links or {})}
     if path is None:
-        spec.links = dict(FALLBACK_LINKS)
+        spec.links = dict(fallback)
         spec.objects = {k: ObjectType(k, v, k in CALLABLE) for k, v in FALLBACK_OBJECTS.items()}
         return spec
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -97,6 +100,6 @@ def load_rstspec(path: Path | None) -> RstSpec:
         for e in entries:
             if isinstance(e, dict) and "id" in e and "title" in e:
                 spec.tabs.setdefault(e["id"], e["title"])
-    for name, (tmpl, slash) in FALLBACK_LINKS.items():
+    for name, (tmpl, slash) in fallback.items():
         spec.links.setdefault(name, (tmpl, slash))
     return spec

@@ -8,7 +8,9 @@ from docsbrain.adapters.snooty.rstspec import load_rstspec
 
 @pytest.fixture
 def spec():
-    return load_rstspec(None)  # built-in fallback, no network
+    # what a brain sets in adapter.options.rstspec.links; no network
+    links = {"manual": ("https://docs.example.com/manual%s", True), "issue": ("https://issues.example.com/%s", False)}
+    return load_rstspec(None, links)
 
 
 @pytest.fixture

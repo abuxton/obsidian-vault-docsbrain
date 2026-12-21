@@ -15,7 +15,7 @@ To try a change on a real build, add your checkout to a brain repository with
 - `docsbrain/core/`: source-agnostic. Do not put rules for one docs source here.
 - `docsbrain/adapters/snooty/`: Snooty RST (mongodb/docs): `rst.py` converter,
   `toc.py` navigation reader, `rstspec.py` role definitions.
-- `docsbrain/adapters/mdx/`: MDX (hashicorp/web-unified-docs).
+- `docsbrain/adapters/mdx/`: MDX docs repositories (`content/<source>/`, nav data JSON).
 - `tests/`: unit tests with small hand-written samples. Never copy upstream
   pages into tests (licence). `tests/fixtures/config` is an example brain config.
 

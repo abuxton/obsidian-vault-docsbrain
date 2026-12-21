@@ -75,7 +75,7 @@ def test_refs_become_placeholders_then_links(convert):
 
 def test_callouts_and_link_roles(convert):
     body = convert(PAGE).body
-    assert "> [!note]\n> A note with a [link](https://www.mongodb.com/docs/manual/reference/x/)." in body
+    assert "> [!note]\n> A note with a [link](https://docs.example.com/manual/reference/x/)." in body
     assert "> [!tip] Reuse It\n> Body text." in body
 
 
