@@ -6,7 +6,7 @@ trees and redirects. Two adapters ship with docsbrain:
 | Adapter | Reads | Example upstream |
 | --- | --- | --- |
 | `snooty` | Snooty reStructuredText, unified TOC in TypeScript | [mongodb/docs](https://github.com/mongodb/docs) |
-| `mdx` | MDX with partials, `*-nav-data.json`, `redirects.jsonc` | [hashicorp/web-unified-docs](https://github.com/hashicorp/web-unified-docs) |
+| `mdx` | MDX with partials, `*-nav-data.json`, `redirects.jsonc` | a repository with one `content/<source>/` folder per source |
 
 ## The contract
 
@@ -54,7 +54,7 @@ Optional hooks while the core writes the brain:
     hub's intro text.
 - **Collections (taxonomy).** A collection is a product whose pages are each
   about another product. The first path segment below the product names that
-  product, for example `/validated-designs/vault-...`. Its notes get:
+  product, for example `/designs/widget-...`. Its notes get:
   - an `<id>/<product>` tag;
   - a `related` link to that product's hub;
   - that product's colour a shade lighter (`lighten`).
@@ -74,6 +74,11 @@ adapter:
   name: mdx
   options:
     tutorials: true          # collect <site>/<product>/tutorials links into "Learning guides" hubs
+    directive_tags:          # <!-- BEGIN: Tag:rule --> blocks kept only in that source
+      Widget: widget
+      Cloud: widget-cloud
+    badges:                  # components that mark a page as needing an edition
+      ProAlert: {edition: pro, label: Pro, text: This feature requires a Pro licence., shared_with: free}
     certifications:          # import certification study guides from the docs site
       enabled: true
       index: /certifications
@@ -86,14 +91,17 @@ Products list their upstream folders under `sources`:
 
 ```yaml
 products:
-  vault:
-    title: Vault
+  widget:
+    title: Widget
     sources:
-      - {id: vault, versioned: true, content_dir: content, editions: [community, enterprise], label: Vault}
-      - {id: vault-hcp, versioned: false, content_dir: docs, editions: [hcp], label: HCP Vault Dedicated}
+      - {id: widget, versioned: true, content_dir: content, editions: [free, pro], label: Widget}
+      - {id: widget-cloud, versioned: false, content_dir: docs, editions: [cloud], label: Widget Cloud}
 ```
 
 The latest version is the newest stable version folder (`v1.21.x`, `v2.x`,
 `1.0.x`), ranked above date versions (`v202410-1`); pre-releases count only
-when there is nothing else. Sources that list both `community` and
-`enterprise` mark only pages with an Enterprise badge as `enterprise`.
+when there is nothing else. A page that uses a badge component gets the
+badge's edition. In a source that lists both the badge's edition and its
+`shared_with` edition (`free` and `pro` above), only pages with the badge keep
+the badge's edition. Without `badges`
+and `directive_tags` nothing is marked and every directive block is dropped.

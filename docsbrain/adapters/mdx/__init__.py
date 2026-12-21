@@ -1,4 +1,4 @@
-"""Adapter for MDX docs in the hashicorp/web-unified-docs layout.
+"""Adapter for MDX docs kept as one repository with a ``content/<source>/`` folder per source.
 
 Upstream layout (``content/<source>/``):
 
@@ -11,13 +11,18 @@ Upstream layout (``content/<source>/``):
 Products and their sources are listed in ``brain.yaml``::
 
     products:
-      vault:
-        title: Vault
+      widget:
+        title: Widget
         sources:
-          - {id: vault, versioned: true, content_dir: content, editions: [community, enterprise]}
-          - {id: vault-hcp, versioned: false, content_dir: docs, editions: [hcp], label: HCP Vault Dedicated}
+          - {id: widget, versioned: true, content_dir: content, editions: [free, pro]}
+          - {id: widget-cloud, versioned: false, content_dir: docs, editions: [cloud], label: Widget Cloud}
 
 Optional extras (``adapter.options``):
+
+* ``directive_tags``: ``{Tag: source-id}``; ``<!-- BEGIN: Tag:rule -->`` blocks
+  are kept only in that source (and only when the version rule holds);
+* ``badges``: ``{Component: {edition, label, text, shared_with}}``; a page that uses the
+  component is tagged with that edition (see :class:`.mdx.Badge`);
 
 * ``certifications``: import certification study guides from the docs site
   (see :mod:`.certifications`); each guide lists the docs notes it cites and
@@ -53,6 +58,16 @@ VERSION_SEGMENT_RE = re.compile(r"^(v?\d+\.(?:\d+|x)(?:\.(?:\d+|x))?|v\d{6}-\d+)
 IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]\n]*)\]\((?P<url>[^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HTML_SRC_RE = re.compile(r"""(?P<attr>\b(?:src|href))=(?P<q>["'])(?P<url>/[^"']*)(?P=q)""")
 WIKILINK_TARGET_RE = re.compile(r"\[\[([^|#\]\\]+)")
+
+
+def edition_list(source: list[str], badged: list[str], badges: list[mdx.Badge]) -> list[str]:
+    """A page's editions: its source's, plus every edition whose badge it carries. In a
+    source that lists both a badge's edition and its ``shared_with`` edition, the badge's
+    edition stays only on pages that carry the badge. Taxonomy URL rules add more."""
+    drop = {b.edition for b in badges
+            if b.shared_with and b.shared_with in source and b.edition in source and b.edition not in badged}
+    out = [e for e in source if e not in drop]
+    return out + [e for e in badged if e not in out]
 
 
 def url_for(rel_path: str, product: str) -> str:
@@ -186,6 +201,7 @@ class MdxAdapter(Adapter):
     def load(self, sources: list[Source]) -> list[Page]:
         pages = []
         content = self.up.dir / "content"
+        badges = mdx.load_badges(self.config.adapter_options.get("badges"))
         for s in sources:
             product = self.config.products[s.product]
             content_dir = s.extra["content_dir"]
@@ -195,6 +211,7 @@ class MdxAdapter(Adapter):
                 partials_dir=s.root / content_dir.split("/")[0] / "partials",
                 global_partials_dir=content / "global" / "partials",
                 content_root=content_root, upstream_content_dir=content,
+                directive_tags=dict(self.config.adapter_options.get("directive_tags") or {}),
             )
             if s.version:
                 self.latest[s.product].add(re.sub(r"\s*\(.*\)$", "", s.version))
@@ -204,18 +221,12 @@ class MdxAdapter(Adapter):
             log.info("%-28s %-12s %5d pages", s.id, s.version or "(unversioned)", len(files))
             for f, rel in files:
                 try:
-                    d = mdx.convert(f.read_text(encoding="utf-8"), ctx, product.title)
+                    d = mdx.convert(f.read_text(encoding="utf-8"), ctx, product.title, badges)
                 except Exception as exc:  # noqa: BLE001 - keep going; report at the end
                     self.warnings.append(f"{s.id}/{rel}: conversion failed: {exc}")
                     continue
                 url = url_for(rel, s.product)
-                editions = list(s.editions)
-                # Sources that document both editions mark only Enterprise-specific pages
-                # (an Enterprise badge) as enterprise; URL rules in the taxonomy add more.
-                if "community" in editions and "enterprise" in editions and not d.enterprise:
-                    editions.remove("enterprise")
-                if d.enterprise and "enterprise" not in editions:
-                    editions.append("enterprise")
+                editions = edition_list(s.editions, d.editions, list(badges.values()))
                 fm = d.frontmatter
                 meta = {"last_modified": str(fm["last_modified"])} if fm.get("last_modified") else {}
                 doc = Doc(

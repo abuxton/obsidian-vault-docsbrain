@@ -1,6 +1,6 @@
-"""Import HashiCorp certification study guides from developer.hashicorp.com.
+"""Import certification study guides from the docs site (``upstream.site``).
 
-The guides are tutorials, not part of web-unified-docs, so they are read from
+The guides are tutorials, not part of the docs repository, so they are read from
 the public site. Only certification study/review pages are imported (see
 the ``certifications`` adapter option); other tutorials stay external links.
 
@@ -46,8 +46,8 @@ def load_cert_config(raw: dict | None) -> CertConfig:
 
 @dataclass
 class Guide:
-    url: str  # site path, e.g. /terraform/tutorials/certification-004/associate-study-004
-    certification: str  # e.g. terraform-associate
+    url: str  # site path, e.g. /widget/tutorials/certification-001/associate-study
+    certification: str  # e.g. widget-associate
     certification_title: str
     title: str
     description: str

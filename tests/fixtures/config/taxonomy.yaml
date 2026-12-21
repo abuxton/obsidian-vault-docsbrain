@@ -51,7 +51,7 @@ types:
     color: '#A855F7'
   - id: integrations
     title: Integrations, frameworks and connectors
-    match: '/(integrations?|frameworks?|third-party|connectors?|odm|orm|plugins?|terraform|kubernetes|k8s|aws|azure|gcp)(/|$)'
+    match: '/(integrations?|frameworks?|third-party|connectors?|odm|orm|plugins?|kubernetes|k8s|aws|azure|gcp)(/|$)'
     color: '#10B981'
   - id: tutorial
     title: Tutorials and how-to guides
