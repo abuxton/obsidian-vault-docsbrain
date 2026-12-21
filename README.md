@@ -105,6 +105,12 @@ hub:
   graph: {repelStrength: 20, linkDistance: 400, nodeSizeMultiplier: 2.5}
 ```
 
+Hub notes are coloured `obsidian.hub_color` (white by default); a vault in
+`vaults:` can set its own `hub_color`. A vault that holds a collection (such as
+guides across products) colours each page by the product it covers, using that
+product's `color`; set the collection's `lighten: 0` to use the colours as they
+are.
+
 ### A hub vault over the vaults
 
 With `vaults:`, `hub:` adds one more small vault: a Home note and one note per

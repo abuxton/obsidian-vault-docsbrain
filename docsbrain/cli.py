@@ -195,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
             if not vsources:
                 continue
             log.info("Vault %s -> %s", vault_id, out)
-        builder = Builder(vcfg, out, Organiser(vcfg, taxonomy))
+        builder = Builder(vcfg, out, Organiser(vcfg, taxonomy, config))
         builder.add_pages([p for p in pages if p.product in vcfg.products])
         if vault_id is not None:
             builder.foreign = _foreign_targets(config, vault_id, pages, args.vaults_dir)

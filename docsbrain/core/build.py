@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 from .config import BrainConfig, Product
-from .links import Linker, Target
+from .links import Linker, Target, obsidian_link
 from .model import NavItem, NavTree, Page, Source
 from .organise import Organiser
 
@@ -82,6 +82,18 @@ class Builder:
     # -- hubs naming --------------------------------------------------------
     def product_hub(self, slug: str) -> str:
         return f"{HUBS_DIR}/{safe_name(self.config.products[slug].title)}"
+
+    def product_ref(self, slug: str, alias: str | None = None) -> str:
+        """A link to a product's hub: a wikilink in this vault, else a link that opens the vault
+        of the brain that holds the product, else its title."""
+        if slug in self.config.products:
+            return wikilink(self.product_hub(slug), alias)
+        brain = self.org.brain
+        title = brain.products[slug].title if slug in brain.products else slug
+        home = next((v for v in brain.vaults.values() if slug in v.products), None)
+        if home:
+            return f"[{alias or title}]({obsidian_link(home.folder, f'{HUBS_DIR}/{safe_name(title)}')})"
+        return alias or title
 
     @staticmethod
     def all_hub(title: str) -> str:
@@ -199,7 +211,8 @@ class Builder:
         tags += [t for t in page.doc.tags if t not in tags]
         if product.group:
             tags.append(f"group/{product.group}")
-        related = ([f"[[{self.product_hub(about[1])}]]"] if about else []) + [f"[[{r}]]" for r in page.doc.related]
+        related = ([f"[[{self.product_hub(about[1])}]]"] if about and about[1] in self.config.products else [])
+        related += [f"[[{r}]]" for r in page.doc.related]
         hub = self.page_hub.get(page.url, self.product_hub(product.slug))
         data = {
             "title": page.doc.title or page.slug.rsplit("/", 1)[-1] or product.title,
@@ -415,8 +428,9 @@ class Builder:
             lines = [f"{c.title} grouped by the product they cover. Back to [[Home]].", ""]
             for slug in abouts:
                 pages = self.collection_pages(c.id, slug)
-                lines.append(f"\n## {self.config.products[slug].title} ({len(pages)})\n")
-                lines.append(f"Product hub: {wikilink(self.product_hub(slug), self.config.products[slug].title)}\n")
+                title = self.org.brain.products[slug].title
+                lines.append(f"\n## {title} ({len(pages)})\n")
+                lines.append(f"Product hub: {self.product_ref(slug, title)}\n")
                 lines += [self._note_line(p) for p in pages]
             self._hub_page(self.all_hub(c.title + " by product"), {
                 "title": f"All - {c.title} by product", "type": "hub", "up": "[[Home]]",

@@ -101,3 +101,27 @@ def test_graph_settings_apply_when_changed(tmp_path):
     write_hub(config, hub, tax, {})
     hg = json.loads((hub / ".obsidian" / "graph.json").read_text())
     assert hg["nodeSizeMultiplier"] == 2 and hg["showTags"] is False and "repelStrength" not in hg
+
+
+def test_collection_vault_colours_other_products(tmp_path):
+    """A vault that holds only a collection product still tags and colours its pages by the
+    products they cover, and a vault can colour its hubs."""
+    from docsbrain.core.organise import Organiser
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "brain.yaml").write_text(
+        CONFIG.replace("  gamma: {title: Gamma, group: infra, color: '#7B42BC'}",
+                       "  gamma: {title: Gamma, group: infra, color: '#7B42BC'}\n"
+                       "  guides: {title: Guides, group: infra, color: '#14B8A6'}")
+        .replace("  gamma: {title: Gamma, folder: ex-gamma, products: [gamma]}",
+                 "  gamma: {title: Gamma, folder: ex-gamma, products: [gamma]}\n"
+                 "  guides: {title: Guides, folder: ex-guides, products: [guides], hub_color: '#4B5563'}"))
+    (tmp_path / "config" / "taxonomy.yaml").write_text(
+        TAXONOMY + "collections:\n- {id: g, product: guides, title: Guides, lighten: 0}\n")
+    brain = load_config(tmp_path / "config" / "brain.yaml")
+    org = Organiser(brain.for_vault("guides"), load_taxonomy(brain.taxonomy_path), brain)
+    assert org.note_fields("guides", "alpha-setup", "/guides/alpha-setup")["about"] == ("g", "alpha")
+    org.write_obsidian(tmp_path / "v")
+    groups = json.loads((tmp_path / "v" / ".obsidian" / "graph.json").read_text())["colorGroups"]
+    assert groups[0] == {"query": "tag:#hub", "color": {"a": 1, "rgb": 0x4B5563}}
+    assert {"query": "tag:#g/alpha", "color": {"a": 1, "rgb": 0xFFCF25}} in groups

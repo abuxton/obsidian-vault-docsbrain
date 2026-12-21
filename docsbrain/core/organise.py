@@ -121,22 +121,27 @@ def classify(slug: str, taxonomy: Taxonomy) -> str:
 
 
 class Organiser:
-    def __init__(self, config: BrainConfig, taxonomy: Taxonomy):
+    def __init__(self, config: BrainConfig, taxonomy: Taxonomy, brain: BrainConfig | None = None):
+        """``config`` is the vault being built; ``brain`` the whole brain when the vault holds only
+        some of its products, so collection pages about other products still get tagged and
+        coloured as those products."""
         self.config = config
+        self.brain = brain or config
         self.tax = taxonomy
-        self.colors = self._product_colors()
+        self.colors = self._product_colors(config)
+        self.all_colors = self._product_colors(self.brain)
 
-    def _product_colors(self) -> dict[str, str]:
+    def _product_colors(self, cfg: BrainConfig) -> dict[str, str]:
         colors: dict[str, str] = {}
-        for g in self.config.groups:
-            members = [s for s in g.products if self.config.products[s].enabled]
+        for g in cfg.groups:
+            members = [s for s in g.products if cfg.products[s].enabled]
             for i, slug in enumerate(members):
-                own = self.config.products[slug].color
+                own = cfg.products[slug].color
                 if own:
                     colors[slug] = own
                 elif g.color:
                     colors[slug] = lighten(g.color, min(i * self.tax.family_step, self.tax.family_max))
-        for slug, p in self.config.products.items():
+        for slug, p in cfg.products.items():
             if slug not in colors and p.color:
                 colors[slug] = p.color
         return colors
@@ -163,7 +168,7 @@ class Organiser:
         head = slug.strip("/").split("/")[0] if slug else ""
         if not head:
             return None
-        for other in sorted(self.config.products, key=len, reverse=True):
+        for other in sorted(self.brain.products, key=len, reverse=True):
             if other in collection.exclude or other == collection.product:
                 continue
             if head == other or head.startswith(other + "-"):
@@ -171,13 +176,17 @@ class Organiser:
         return None
 
     def collection_color(self, collection: Collection, product: str) -> str | None:
-        base = self.colors.get(product)
-        return lighten(base, collection.lighten) if base else None
+        base = self.all_colors.get(product)
+        if not base:
+            return None
+        return lighten(base, collection.lighten) if collection.lighten else base
 
     def _collection_colors(self) -> list[tuple[Collection, str, str]]:
         out = []
         for c in self.tax.collections:
-            for slug in self.colors:
+            if c.product not in self.config.products:
+                continue  # this vault holds none of the collection's pages
+            for slug in self.all_colors:
                 if slug in c.exclude or slug == c.product:
                     continue
                 color = self.collection_color(c, slug)
@@ -199,7 +208,9 @@ class Organiser:
 
         graph_path = cfg / "graph.json"
         graph = _read_json(graph_path)
-        groups = [{"query": "tag:#hub", "color": _rgb("#FFFFFF")}]
+        vault = self.config.vault
+        hub_color = (vault.hub_color if vault and vault.hub_color else "") or self.config.hub_color or "#FFFFFF"
+        groups = [{"query": "tag:#hub", "color": _rgb(hub_color)}]
         # collections first: Obsidian uses the first matching group
         groups += [{"query": f"tag:#{c.id}/{slug}", "color": _rgb(color)} for c, slug, color in self._collection_colors()]
         groups += [{"query": f"tag:#product/{slug}", "color": _rgb(c)} for slug, c in self.colors.items()]
