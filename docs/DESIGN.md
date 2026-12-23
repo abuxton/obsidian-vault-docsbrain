@@ -130,9 +130,11 @@ directives. A page's `up` is the first hub of its own product that links it.
   `.cache/<brain>/examples/` on `sync` (`adapter.options.fetch_examples: false`
   turns this off). A few `literalinclude`s still name files that no longer
   exist anywhere and show "code example not found".
-- Links to pages that moved (the site's own redirects are not in the repo) stay
-  external, for example old Atlas Search URLs. The build report lists the most
-  common ones; add them to `adapter.options.redirects` in `brain.yaml`.
+- Links to pages that moved follow the site's own redirect rules when
+  `adapter.options.upstream_redirects` names them (in mongodb/docs,
+  `platform/docs-site/src/redirects/all-redirects.json`). Pages that moved
+  without a rule stay external; the build report lists the most common ones,
+  and `adapter.options.redirects` in `brain.yaml` can map them.
 - Composable tutorials show every selection, each in a labelled callout.
 - Tables whose cells hold code or nested blocks are written as lists of
   records instead of Markdown tables.

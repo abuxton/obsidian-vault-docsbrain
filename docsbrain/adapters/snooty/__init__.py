@@ -7,6 +7,10 @@ Upstream layout (``content/``)::
     content/<project>/<version>/snooty.toml       versioned project, one folder per version
     content/table-of-contents/                    the site's unified navigation (TypeScript data)
 
+The site's redirect rules (``platform/docs-site/src/redirects/*.json`` in
+mongodb/docs) are read as data when ``adapter.options.upstream_redirects``
+names them.
+
 "Latest" for a versioned project is the folder the site serves as its
 current release: ``current`` (drivers, tools) or ``manual`` (the Database
 Manual), else the highest numbered version folder. ``upcoming`` (unreleased)
@@ -15,6 +19,7 @@ is never used. A product can pin a folder with ``version:`` in the config.
 
 from __future__ import annotations
 
+import json
 import logging
 import posixpath
 import re
@@ -25,7 +30,9 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from ...core.config import Product
+from ...core.links import parse_jsonc
 from ...core.model import Doc, NavItem, NavTree, Page, Source
+from ...core.redirects import is_pattern
 from ...core.upstream import git
 from ..base import Adapter
 from . import rst
@@ -132,7 +139,7 @@ class SnootyAdapter(Adapter):
         return sorted(set(self._layout()) - known)
 
     def sparse_patterns(self, sources: list[Source]) -> list[str]:
-        pats = [f"/{self.toc_dir}/"]
+        pats = [f"/{self.toc_dir}/"] + [f"/{f}" for f in self._redirect_files()]
         for s in sources:
             rel = s.root.relative_to(self.up.dir).as_posix()
             pats.append(f"/{rel}/")
@@ -414,8 +421,37 @@ class SnootyAdapter(Adapter):
         for key, n in self.unknown.most_common(80):
             self.warnings.append(f"unsupported {key} ({n}x), rendered as text")
 
+    def _redirect_files(self) -> list[str]:
+        files = self.config.adapter_options.get("upstream_redirects") or []
+        return [files] if isinstance(files, str) else list(files)
+
+    def _upstream_redirects(self) -> dict[str, str]:
+        """The site's own redirect rules, from JSON files in the upstream repository."""
+        out: dict[str, str] = {}
+        for rel in self._redirect_files():
+            f = self.up.dir / rel
+            if not f.is_file():
+                self.warnings.append(f"upstream redirects file {rel} not found")
+                continue
+            try:
+                text = f.read_text(encoding="utf-8")
+                try:
+                    rules = json.loads(text)
+                except ValueError:
+                    rules = parse_jsonc(text)
+            except ValueError as e:
+                self.warnings.append(f"upstream redirects file {rel} could not be read: {e}")
+                continue
+            for r in rules if isinstance(rules, list) else []:
+                src, dest = r.get("source"), r.get("destination")
+                if not isinstance(src, str) or not isinstance(dest, str) or r.get("has") or r.get("missing"):
+                    continue
+                key = src if is_pattern(src) else (src.rstrip("/") or "/")
+                out.setdefault(key, dest)
+        return out
+
     def redirects(self, sources: list[Source]) -> dict[str, str]:
-        """Version-less and legacy URL forms the docs link to."""
+        """Version-less and legacy URL forms the docs link to, then the site's own rules."""
         out: dict[str, str] = {}
         for s in sources:
             base = s.url_base.rstrip("/")
@@ -428,9 +464,11 @@ class SnootyAdapter(Adapter):
             elif not s.version:
                 for alias in ("current", "stable", "master"):
                     out.setdefault(f"{base}/{alias}/*", base)
-        for k, v in (self.config.adapter_options.get("redirects") or {}).items():
-            out[k] = v
-        return out
+        for k, v in self._upstream_redirects().items():
+            out.setdefault(k, v)
+        # hand-written rules win, and come first so their patterns are tried first
+        hand = dict(self.config.adapter_options.get("redirects") or {})
+        return {**hand, **{k: v for k, v in out.items() if k not in hand}}
 
     # -- navigation --------------------------------------------------------------
     def nav(self, sources: list[Source], pages: dict[str, Page]) -> list[NavTree]:

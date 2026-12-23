@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote, urljoin, urlsplit
 
+from .redirects import PatternRedirects, is_pattern
+
 LINK_RE = re.compile(
     r"(?<![!\\])\[(?P<text>(?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]"
     r"\((?P<url><[^>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+\"(?P<title>[^\"]*)\")?\)"
@@ -89,10 +91,13 @@ class Linker:
         keep the link external (for example a link pinned to an older version). ``is_internal``
         says whether an unresolved path counts as a missing docs page in the build report."""
         self.index = index
-        # keys ending in "/*" are prefix rules: "/old/*" -> "/new" maps /old/x to /new/x
-        self.redirects = {k: v for k, v in redirects.items() if not k.endswith("/*")}
-        self.prefixes = sorted(((k[:-2], v.rstrip("/")) for k, v in redirects.items() if k.endswith("/*")),
+        # keys ending in "/*" are prefix rules: "/old/*" -> "/new" maps /old/x to /new/x;
+        # keys with ":name" parts are path patterns (see core.redirects), tried last
+        self.redirects = {k: v for k, v in redirects.items() if not k.endswith("/*") and not is_pattern(k)}
+        self.prefixes = sorted(((k[:-2], v.rstrip("/")) for k, v in redirects.items()
+                                if k.endswith("/*") and not is_pattern(k)),
                                key=lambda kv: -len(kv[0]))
+        self.patterns = PatternRedirects({k: v for k, v in redirects.items() if is_pattern(k)})
         self.site = site.rstrip("/")
         self.hosts = site_hosts(site)
         # site paths that count as docs pages for the "unresolved" report
@@ -114,6 +119,8 @@ class Linker:
             if not nxt:
                 nxt = next((new + path[len(old):] for old, new in self.prefixes
                             if path == old or path.startswith(old + "/")), None)
+            if not nxt:
+                nxt = self.patterns.apply(path)
             if not nxt:
                 return None
             for host in self.hosts:

@@ -20,8 +20,9 @@ trees and redirects. Two adapters ship with docsbrain:
    paths or full site URLs).
 5. `finish(pages)`: resolve cross-page references once every page is known.
 6. `nav(sources, pages)`: navigation trees (`NavTree`), one hub each.
-7. `redirects(sources)`: old path to new path (a key ending in `/*` is a
-   prefix rule).
+7. `redirects(sources)`: old path to new path. A key ending in `/*` is a
+   prefix rule; a key with `:name` parts is a path pattern (`/old/:path*` to
+   `/new/:path*`, the syntax Next.js uses), tried after exact and prefix rules.
 
 Optional hooks while the core writes the brain:
 
@@ -134,6 +135,19 @@ adapter:
 
 Without `rstspec.url` only the built-in object roles and the `github` and
 `wikipedia` link roles are known.
+
+```yaml
+adapter:
+  options:
+    # the site's own redirect rules (JSON lists of {source, destination}), read as data
+    upstream_redirects: [platform/docs-site/src/redirects/all-redirects.json]
+    redirects:                                # hand-written rules; these win
+      /docs/old-page: /docs/new-page
+      /docs/old-section/*: /docs/new-section
+```
+
+`upstream_redirects` names files in the upstream repository; they are checked
+out with the pages. Rules with `has` or `missing` conditions are skipped.
 
 ## `mdx` options
 
